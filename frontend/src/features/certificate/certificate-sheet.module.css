@@ -1,0 +1,411 @@
+.sheet {
+  --ink: #102b24;
+  --pine: #164e3d;
+  --muted: #4c5d55;
+  --brass: #8c652b;
+
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: space-between;
+  gap: clamp(1.35rem, 3vw, 2.75rem);
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: clamp(2.5rem, 5.3vw, 3.625rem) clamp(1.5rem, 5.5vw, 4.5rem) clamp(2rem, 4.8vw, 3.375rem);
+  overflow: hidden;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 50% 46%, #fffefa 28%, #f8f6e9 100%);
+  border: 1px solid #375c49;
+  border-radius: 0.4rem;
+  box-shadow: 0 1rem 2.75rem rgb(24 56 40 / 12%);
+  text-align: center;
+}
+
+.frame {
+  position: absolute;
+  z-index: -1;
+  inset: clamp(0.4rem, 1.15vw, 0.75rem);
+  border: 2px solid #285744;
+  box-shadow:
+    inset 0 0 0 3px #fbf9ef,
+    inset 0 0 0 4px #b39660;
+  pointer-events: none;
+}
+
+.frame i {
+  position: absolute;
+  inset-inline-start: 5px;
+  inset-block-start: 5px;
+  width: clamp(0.8rem, 2.7vw, 1.85rem);
+  height: clamp(0.8rem, 2.7vw, 1.85rem);
+  border-inline-start: 3px double #88602a;
+  border-block-start: 3px double #88602a;
+}
+
+.frame i:nth-child(2) {
+  inset-inline: auto 5px;
+  transform: scaleX(-1);
+}
+
+.frame i:nth-child(3) {
+  inset-block: auto 5px;
+  transform: scaleY(-1);
+}
+
+.frame i:nth-child(4) {
+  inset-inline: auto 5px;
+  inset-block: auto 5px;
+  transform: scale(-1);
+}
+
+.engraving {
+  position: absolute;
+  z-index: -2;
+  width: clamp(9.5rem, 31vw, 20rem);
+  color: #537b60;
+  opacity: 0.26;
+  pointer-events: none;
+}
+
+.engravingTop {
+  inset-block-start: -0.5rem;
+  inset-inline-start: 0;
+}
+
+.engravingBottom {
+  inset-block-end: -0.5rem;
+  inset-inline-end: 0;
+  transform: rotate(180deg);
+}
+
+.watermark {
+  position: absolute;
+  z-index: -1;
+  inset: 50% auto auto 50%;
+  display: block;
+  width: min(19rem, 64%);
+  height: auto;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.header,
+.body,
+.signature {
+  min-width: 0;
+}
+
+.logo {
+  display: block;
+  width: auto;
+  height: clamp(2rem, 4.8vw, 3.25rem);
+  margin: 0 auto 0.75rem;
+  object-fit: contain;
+}
+
+.eyebrow,
+.subtitle,
+.metadata dt {
+  color: var(--brass);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.title,
+.recipient,
+.course {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  margin-top: 0.65rem;
+  font-size: clamp(1.85rem, 4.55vw, 3.6rem);
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+}
+
+.subtitle {
+  margin-top: 0.6rem;
+  color: var(--pine);
+  letter-spacing: 0.22em;
+}
+
+.intro {
+  color: var(--muted);
+  font-size: clamp(0.74rem, 1.45vw, 0.9rem);
+  line-height: 1.6;
+}
+
+.intro strong {
+  color: var(--ink);
+}
+
+.recipient {
+  margin-top: 0.25rem;
+  color: var(--pine);
+  font-size: clamp(2rem, 5.1vw, 4.05rem);
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+}
+
+.rule {
+  display: flex;
+  width: min(100%, 20rem);
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.65rem auto 1rem;
+  color: #a28045;
+}
+
+.rule::before,
+.rule::after {
+  height: 1px;
+  flex: 1;
+  background: currentColor;
+  opacity: 0.65;
+  content: "";
+}
+
+.rule span {
+  width: 0.4rem;
+  height: 0.4rem;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+.course {
+  max-width: 42rem;
+  margin: 0.15rem auto 0.38rem;
+  font-size: clamp(1.2rem, 2.65vw, 2rem);
+  line-height: 1.2;
+}
+
+.footer {
+  display: grid;
+  grid-template-columns: minmax(9.75rem, 1fr) minmax(0, 1.55fr) auto;
+  align-items: center;
+  gap: clamp(0.75rem, 2vw, 1.65rem);
+  padding-top: 1.2rem;
+  border-top: 1px solid #b9ad8c;
+  line-height: 1.3;
+}
+
+.metadata {
+  display: grid;
+  gap: 0.4rem;
+  text-align: start;
+}
+
+.metadata dt {
+  letter-spacing: 0.07em;
+}
+
+.metadata dd {
+  margin-top: 0.12rem;
+  overflow-wrap: anywhere;
+  font-size: 0.81rem;
+  font-weight: 700;
+}
+
+.metadata .code,
+.metadata .hash {
+  color: var(--pine);
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 0.73rem;
+}
+
+.metadata .hash {
+  color: var(--muted);
+  font-size: 0.67rem;
+}
+
+.signatures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.85rem;
+}
+
+.signature svg {
+  width: min(100%, 7.25rem);
+  height: 2.3rem;
+  margin-inline: auto;
+  color: var(--pine);
+}
+
+.signature p {
+  padding-top: 0.4rem;
+  border-top: 1px solid #acb19e;
+  font-size: 0.71rem;
+  font-weight: 700;
+}
+
+.signature span {
+  display: block;
+  margin-top: 0.2rem;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+
+.verify {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.58rem;
+}
+
+.seal {
+  display: grid;
+  flex: 0 0 auto;
+  width: 5.35rem;
+  height: 5.35rem;
+  place-content: center;
+  gap: 0.1rem;
+  padding: 0.3rem;
+  color: var(--pine);
+  background: radial-gradient(circle at 36% 30%, #fffaf0, #eee4c6);
+  border: 3px double #80602f;
+  border-radius: 50%;
+  font-size: 0.48rem;
+  font-weight: 700;
+}
+
+.seal strong {
+  font-size: 0.55rem;
+}
+
+.seal .stars {
+  color: var(--brass);
+  font-size: 0.56rem;
+  letter-spacing: 0.07em;
+}
+
+.seal small {
+  font-size: 0.43rem;
+}
+
+.qr {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  color: var(--pine);
+  white-space: nowrap;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.qr img {
+  width: 4.8rem;
+  height: 4.8rem;
+  padding: 0.18rem;
+  background: white;
+  border: 1px solid #b9ad8c;
+  border-radius: 0.25rem;
+  object-fit: contain;
+}
+
+.qr a:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 56rem) {
+  .sheet {
+    aspect-ratio: 1.414 / 1;
+  }
+}
+
+@media screen and (max-width: 55.99rem) {
+  .footer {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .signatures {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@media screen and (max-width: 28rem) {
+  .eyebrow {
+    font-size: 0.57rem;
+    letter-spacing: 0.075em;
+  }
+
+  .footer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.1rem;
+  }
+
+  .metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0.65rem;
+  }
+
+  .metadata div:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .signatures {
+    grid-row: auto;
+  }
+
+  .engraving {
+    opacity: 0.2;
+  }
+}
+
+@media print {
+  @page edualto-certificate {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  :global(body):has(.sheet) :global(*):not(:has(.sheet), .sheet, .sheet *) {
+    display: none !important;
+  }
+
+  :global(body):has(.sheet) :global(*):has(.sheet) {
+    display: contents !important;
+  }
+
+  .sheet {
+    page: edualto-certificate;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    aspect-ratio: auto;
+    min-height: 180mm;
+    padding: 12mm 15mm;
+    gap: 5mm;
+    overflow: visible;
+    border: 1px solid #375c49;
+    border-radius: 0;
+    box-shadow: none;
+    break-inside: avoid;
+    print-color-adjust: exact;
+  }
+
+  .title {
+    font-size: 32pt;
+  }
+
+  .recipient {
+    font-size: 38pt;
+  }
+
+  .course {
+    font-size: 19pt;
+  }
+
+  .footer {
+    grid-template-columns: minmax(9.75rem, 1fr) minmax(0, 1.55fr) auto;
+  }
+}

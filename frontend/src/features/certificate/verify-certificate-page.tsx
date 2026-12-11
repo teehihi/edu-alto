@@ -423,35 +423,6 @@ export function VerifyCertificatePage({
           </div>
         ) : null}
       </main>
-
-      <style>{`
-        @media print {
-          body {
-            background: white !important;
-          }
-          body * {
-            visibility: hidden;
-          }
-          .certificate-print-sheet,
-          .certificate-print-sheet * {
-            visibility: visible;
-          }
-          .certificate-print-sheet {
-            position: absolute !important;
-            inset: 0 !important;
-            width: 100% !important;
-            max-width: none !important;
-            min-height: 100vh !important;
-            margin: 0 !important;
-            box-shadow: none !important;
-            border-width: 6px !important;
-          }
-          @page {
-            size: landscape;
-            margin: 10mm;
-          }
-        }
-      `}</style>
     </div>
   );
 }

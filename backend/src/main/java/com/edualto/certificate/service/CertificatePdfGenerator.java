@@ -11,33 +11,35 @@ import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.springframework.stereotype.Component;
 
 @Component
 public class CertificatePdfGenerator {
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-            .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
+    private static final ZoneId ISSUER_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter
+            .ofPattern("d 'tháng' M, uuuu").withZone(ISSUER_ZONE);
+    private static final DateTimeFormatter HASH_DATE_FORMATTER = DateTimeFormatter
+            .ofPattern("dd/MM/yyyy").withZone(ISSUER_ZONE);
 
-    private static final Color COLOR_PRIMARY = new Color(32, 180, 134);         // #20B486
-    private static final Color COLOR_PRIMARY_DARK = new Color(21, 158, 117);    // #159E75
-    private static final Color COLOR_HEADING = new Color(16, 26, 44);           // #101A2C
-    private static final Color COLOR_MUTED = new Color(102, 112, 133);          // #667085
-    private static final Color COLOR_BORDER_LIGHT = new Color(221, 239, 233);   // #DDEFE9
-    private static final Color COLOR_DIVIDER = new Color(226, 232, 240);        // #E2E8F0
-    private static final Color COLOR_GOLD = new Color(212, 175, 55);            // #D4AF37
-    private static final Color COLOR_GOLD_DARK = new Color(160, 128, 40);       // #A08028
-    private static final Color COLOR_GOLD_LIGHT = new Color(250, 246, 230);     // #FAF6E6
-    private static final Color COLOR_SEAL_BG = new Color(246, 252, 249);        // #F6FCF9
-    private static final Color COLOR_WATERMARK = new Color(243, 249, 246);      // #F3F9F6
+    // Match the paper, engraved frame, and serif hierarchy of CertificateSheet.
+    private static final Color PAPER = new Color(250, 248, 238);
+    private static final Color INK = new Color(16, 43, 36);
+    private static final Color PINE = new Color(22, 78, 61);
+    private static final Color MUTED = new Color(76, 93, 85);
+    private static final Color BRASS = new Color(140, 101, 43);
+    private static final Color GOLD_RULE = new Color(185, 173, 140);
+    private static final Color FRAME = new Color(40, 87, 68);
+    private static final Color ENGRAVING = new Color(212, 221, 205);
+    private static final Color SEAL_PAPER = new Color(247, 240, 220);
 
     private final QrCodeGenerator qrCodeGenerator;
 
@@ -48,293 +50,390 @@ public class CertificatePdfGenerator {
     public byte[] generate(Certificate certificate, String verificationUrl) {
         try (PDDocument document = new PDDocument()) {
             PDRectangle landscapeA4 = new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth());
-            PDPage page = new PDPage(landscapeA4);
-            document.addPage(page);
+            document.addPage(new PDPage(landscapeA4));
 
-            float pageWidth = landscapeA4.getWidth();
-            float pageHeight = landscapeA4.getHeight();
+            float width = landscapeA4.getWidth();
+            float height = landscapeA4.getHeight();
+            PDFont regular = loadFont(document, "/fonts/Roboto-Regular.ttf");
+            PDFont bold = loadFont(document, "/fonts/Roboto-Bold.ttf");
+            PDFont display = loadFont(document, "/fonts/LiberationSerif-Bold.ttf");
 
-            PDFont regularFont = loadFont(document, "/fonts/Roboto-Regular.ttf", Standard14Fonts.FontName.HELVETICA);
-            PDFont boldFont = loadFont(document, "/fonts/Roboto-Bold.ttf", Standard14Fonts.FontName.HELVETICA_BOLD);
+            try (PDPageContentStream stream = new PDPageContentStream(document, document.getPage(0))) {
+                drawPaper(stream, document, width, height);
+                drawBrand(stream, document, bold, width, height);
 
-            try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
-                // 1. Background fill
-                stream.setNonStrokingColor(new Color(254, 255, 254));
-                stream.addRect(0, 0, pageWidth, pageHeight);
-                stream.fill();
+                float center = width / 2f;
+                drawCentered(stream, display, 44f, "Chứng nhận hoàn thành", center, 435f, INK);
+                drawCentered(stream, bold, 9f, "CERTIFICATE OF COMPLETION", center, 409f, PINE);
 
-                // 2. Guilloche Security Wave Lines (Anti-counterfeit subtle pattern)
-                drawGuillochePattern(stream, pageWidth, pageHeight);
+                TextBlock student = fitBlock(certificate.studentName(), display, 52f, 29f, width - 135f, 2);
+                if (student.lines().size() > 1) {
+                    student = fitBlock(certificate.studentName(), display, 33f, 24f, width - 135f, 2);
+                }
+                float nameBase = 300f;
+                float firstNameLine = nameBase + (student.lines().size() - 1) * student.leading();
+                drawCentered(stream, regular, 11.5f, "Chứng nhận rằng học viên",
+                        center, firstNameLine + student.fontSize() + 4f, MUTED);
+                drawTextBlock(stream, display, student, center, firstNameLine, PINE);
 
-                // 3. Central Security Watermark
-                drawWatermark(stream, boldFont, pageWidth, pageHeight);
+                drawRule(stream, center - 134f, 277f, center - 11f, 277f, BRASS, 0.7f);
+                drawRule(stream, center + 11f, 277f, center + 134f, 277f, BRASS, 0.7f);
+                drawDiamond(stream, center, 277f, 3.3f);
 
-                // 4. Multi-layer Borders & Corner Brackets
-                drawDecorativeBorders(stream, regularFont, pageWidth, pageHeight);
+                drawCentered(stream, regular, 11.5f, "đã hoàn thành xuất sắc toàn bộ nội dung xuất bản của khóa học",
+                        center, 248f, MUTED);
+                TextBlock course = fitBlock(certificate.courseTitle(), display, 26f, 15f, width - 164f, 2);
+                float courseBottom = drawTextBlock(stream, display, course, center, 215f, INK);
+                String instructor = "Giảng viên hướng dẫn: " + certificate.instructorName();
+                drawCentered(stream, regular, fittedSize(regular, 10.7f, instructor, width - 160f),
+                        instructor, center, courseBottom - 23f, MUTED);
 
-                // 5. Header: Platform Brand Logo
-                drawHeaderLogo(stream, document, boldFont, regularFont, pageWidth);
-
-                // 6. Certificate Title
-                drawCenteredText(stream, boldFont, 27, "CHỨNG NHẬN HOÀN THÀNH", 450, pageWidth, COLOR_HEADING);
-                drawCenteredText(stream, regularFont, 11.5f, "Chứng nhận rằng", 425, pageWidth, COLOR_MUTED);
-
-                // 7. Student Name with Elegant Accent Underline
-                String studentName = certificate.studentName();
-                drawCenteredText(stream, boldFont, 25, studentName, 384, pageWidth, COLOR_PRIMARY_DARK);
-
-                float studentWidth = Math.min(boldFont.getStringWidth(sanitizeText(studentName, boldFont)) / 1000f * 25 + 48, pageWidth - 200);
-                float lineStartX = (pageWidth - studentWidth) / 2f;
-                stream.setStrokingColor(COLOR_PRIMARY);
-                stream.setLineWidth(1.5f);
-                stream.moveTo(lineStartX, 372);
-                stream.lineTo(lineStartX + studentWidth, 372);
-                stream.stroke();
-
-                // Small center diamond on underline
-                drawDiamond(stream, pageWidth / 2f, 372, 3.5f, COLOR_GOLD);
-
-                // 8. Completion Text
-                drawCenteredText(stream, regularFont, 11.5f, "đã hoàn thành xuất sắc toàn bộ nội dung xuất bản của khóa học", 348, pageWidth, COLOR_MUTED);
-
-                // 9. Course Title
-                String courseTitle = fitText(certificate.courseTitle(), boldFont, 19, pageWidth - 160);
-                drawCenteredText(stream, boldFont, 19, courseTitle, 314, pageWidth, COLOR_HEADING);
-
-                // 10. Instructor
-                String instructorText = "Giảng viên hướng dẫn: " + certificate.instructorName();
-                drawCenteredText(stream, regularFont, 11, instructorText, 284, pageWidth, COLOR_MUTED);
-
-                // 11. Divider Line
-                stream.setStrokingColor(COLOR_DIVIDER);
-                stream.setLineWidth(0.75f);
-                stream.moveTo(56, 248);
-                stream.lineTo(pageWidth - 56, 248);
-                stream.stroke();
-
-                // Center diamond on divider
-                drawDiamond(stream, pageWidth / 2f, 248, 3.0f, COLOR_PRIMARY);
-
-                // 12. Bottom Left Column: Issuance Date, Verification Number & Integrity Hash
-                String issueDate = DATE_FORMATTER.format(certificate.issuedAt());
-                String securityHash = computeSecurityHash(certificate.certificateNumber(), certificate.studentName(), certificate.courseTitle(), issueDate);
-
-                drawText(stream, regularFont, 8.5f, "NGÀY CẤP CHỨNG NHẬN", 64, 218, COLOR_MUTED);
-                drawText(stream, boldFont, 11, issueDate, 64, 202, COLOR_HEADING);
-
-                drawText(stream, regularFont, 8.5f, "MÃ XÁC THỰC ĐIỆN TỬ", 64, 162, COLOR_MUTED);
-                drawText(stream, boldFont, 11, certificate.certificateNumber(), 64, 146, COLOR_PRIMARY_DARK);
-
-                drawText(stream, regularFont, 7.5f, "MÃ BĂM BẢO MẬT (SEC-HASH)", 64, 112, COLOR_MUTED);
-                drawText(stream, boldFont, 8.5f, securityHash, 64, 98, COLOR_HEADING);
-                drawText(stream, regularFont, 7.0f, "Bảo lưu & đối soát trực tuyến bởi EduAlto", 64, 82, COLOR_MUTED);
-
-                // 13. Bottom Center: TEM BẢO MẬT CHỐNG LÀM GIẢ (Official Security Seal Stamp)
-                float sealCenterX = pageWidth / 2f;
-                float sealCenterY = 154f;
-                drawSecuritySeal(stream, boldFont, regularFont, sealCenterX, sealCenterY);
-
-                // 14. Bottom Right: QR Code Online Verification Container
-                drawQrVerificationCard(stream, document, regularFont, boldFont, verificationUrl, pageWidth);
+                drawRule(stream, 60f, 146f, width - 60f, 146f, GOLD_RULE, 0.7f);
+                drawMetadata(stream, regular, bold, certificate);
+                drawSignature(stream, regular, bold, 295f, 437f, true,
+                        "Giảng viên phụ trách", certificate.instructorName());
+                drawSignature(stream, regular, bold, 454f, 605f, false,
+                        "Hội đồng Đào tạo EduAlto", "EduAlto Academic Board");
+                drawVerification(stream, document, regular, bold, width, verificationUrl);
             }
 
-            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            document.save(outputStream);
-            return outputStream.toByteArray();
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            document.save(output);
+            return output.toByteArray();
         } catch (IOException exception) {
             throw new IllegalStateException("Không thể tạo file PDF chứng chỉ", exception);
         }
     }
 
-    /**
-     * Renders the Official Anti-Counterfeit Security Stamp (Tem bảo mật chống làm giả).
-     */
-    private void drawSecuritySeal(PDPageContentStream stream, PDFont boldFont, PDFont regularFont, float cx, float cy) throws IOException {
-        // Decorative ribbon tails extending below the seal
-        drawRibbonTail(stream, cx - 18f, cy - 36f, cx - 30f, cy - 62f, cx - 16f, cy - 54f, cx - 6f, cy - 36f, COLOR_GOLD, COLOR_GOLD_DARK);
-        drawRibbonTail(stream, cx + 6f, cy - 36f, cx + 16f, cy - 54f, cx + 30f, cy - 62f, cx + 18f, cy - 36f, COLOR_GOLD, COLOR_GOLD_DARK);
+    private void drawPaper(PDPageContentStream stream, PDDocument document, float width, float height)
+            throws IOException {
+        stream.setNonStrokingColor(PAPER);
+        stream.addRect(0, 0, width, height);
+        stream.fill();
 
-        // Outer Scalloped Rosette (36-point security wheel)
-        drawRosette(stream, cx, cy, 47f, 43f, 36, COLOR_GOLD, COLOR_GOLD_DARK, 0.75f);
+        drawEngravedFan(stream, 67f, height - 64f, false);
+        drawEngravedFan(stream, width - 67f, 64f, true);
 
-        // Outer white border ring
-        drawCircle(stream, cx, cy, 41.5f, Color.WHITE, 1.5f);
-
-        // Middle emerald ring band
-        fillCircle(stream, cx, cy, 40f, COLOR_SEAL_BG);
-        drawCircle(stream, cx, cy, 40f, COLOR_PRIMARY, 1.2f);
-
-        // Inner gold circle
-        drawCircle(stream, cx, cy, 32f, COLOR_GOLD, 0.9f);
-
-        // Text inside seal
-        drawCenteredTextAt(stream, boldFont, 7.0f, "TEM BẢO MẬT", cx, cy + 20f, COLOR_HEADING);
-        drawCenteredTextAt(stream, boldFont, 6.2f, "CHỐNG LÀM GIẢ", cx, cy + 11f, COLOR_GOLD_DARK);
-
-        // 5 Center Security Stars (pure vector math)
-        float starY = cy + 1f;
-        float[] starXOffsets = {-16f, -8f, 0f, 8f, 16f};
-        for (int i = 0; i < 5; i++) {
-            float size = (i == 2) ? 3.4f : 2.7f;
-            drawStar(stream, cx + starXOffsets[i], starY, size, size * 0.4f, COLOR_GOLD);
+        // Use the same pre-composited artwork as the web and browser print.
+        try (InputStream input = getClass().getResourceAsStream("/images/certificate-watermark.png")) {
+            if (input == null) {
+                throw new IOException("Missing EduAlto certificate watermark");
+            }
+            PDImageXObject watermark = PDImageXObject.createFromByteArray(
+                    document, input.readAllBytes(), "edualto-watermark");
+            float watermarkWidth = 238f;
+            float watermarkHeight = watermarkWidth * watermark.getHeight() / watermark.getWidth();
+            stream.drawImage(watermark, (width - watermarkWidth) / 2f, (height - watermarkHeight) / 2f,
+                    watermarkWidth, watermarkHeight);
         }
 
-        drawCenteredTextAt(stream, boldFont, 6.2f, "EDUALTO VERIFIED", cx, cy - 10f, COLOR_PRIMARY_DARK);
-        drawCenteredTextAt(stream, regularFont, 5.2f, "CHỨNG THỰC SỐ GỐC", cx, cy - 19f, COLOR_MUTED);
-
-        // Official platform label below seal
-        drawCenteredTextAt(stream, boldFont, 8.5f, "HỆ THỐNG CHỨNG THỰC ĐIỆN TỬ EDUALTO", cx, cy - 74f, COLOR_HEADING);
-        drawCenteredTextAt(stream, regularFont, 7.5f, "Tem bảo mật số đối soát trực tuyến • Chống giả mạo", cx, cy - 86f, COLOR_MUTED);
+        drawFrame(stream, 10.5f, width, height, FRAME, 1.6f);
+        drawFrame(stream, 15.5f, width, height, BRASS, 0.6f);
+        for (float inset : new float[] {18.5f, 20f}) {
+            float end = inset + 21f;
+            drawCorner(stream, inset, inset, end, end);
+            drawCorner(stream, width - inset, inset, width - end, end);
+            drawCorner(stream, inset, height - inset, end, height - end);
+            drawCorner(stream, width - inset, height - inset, width - end, height - end);
+        }
     }
 
-    /**
-     * Renders the dynamic QR Code online verification box on the right.
-     */
-    private void drawQrVerificationCard(PDPageContentStream stream, PDDocument document, PDFont regularFont, PDFont boldFont, String verificationUrl, float pageWidth) throws IOException {
-        float cardWidth = 120f;
-        float cardHeight = 158f;
-        float cardX = pageWidth - 64f - cardWidth;
-        float cardY = 74f;
-        float cardCenterX = cardX + (cardWidth / 2f);
+    private void drawEngravedFan(PDPageContentStream stream, float cx, float cy, boolean reflected)
+            throws IOException {
+        stream.setStrokingColor(ENGRAVING);
+        stream.setLineWidth(0.5f);
+        float sign = reflected ? -1f : 1f;
+        for (int index = 0; index < 16; index++) {
+            double rotation = Math.toRadians(38 - index * 7);
+            double cosine = Math.cos(rotation);
+            double sine = Math.sin(rotation);
+            float rx = 55f + index * 3.8f;
+            float ry = 16f + index * 3.15f;
+            for (int node = 0; node <= 72; node++) {
+                double theta = Math.PI * 2 * node / 72;
+                double x = rx * Math.cos(theta);
+                double y = ry * Math.sin(theta);
+                float px = cx + sign * (float) (x * cosine - y * sine);
+                float py = cy + sign * (float) (x * sine + y * cosine);
+                if (node == 0) {
+                    stream.moveTo(px, py);
+                } else {
+                    stream.lineTo(px, py);
+                }
+            }
+            stream.stroke();
+        }
+    }
 
-        // Card container
-        stream.setNonStrokingColor(Color.WHITE);
-        stream.setStrokingColor(COLOR_BORDER_LIGHT);
-        stream.setLineWidth(0.75f);
-        stream.addRect(cardX, cardY, cardWidth, cardHeight);
-        stream.fillAndStroke();
+    private void drawBrand(
+            PDPageContentStream stream, PDDocument document, PDFont bold, float width, float height
+    ) throws IOException {
+        try (InputStream input = getClass().getResourceAsStream("/images/logo-with-text.png")) {
+            if (input == null) {
+                drawCentered(stream, bold, 16f, "EduAlto", width / 2f, height - 64f, PINE);
+            } else {
+                PDImageXObject logo = PDImageXObject.createFromByteArray(document, input.readAllBytes(), "edualto-logo");
+                float logoHeight = 43f;
+                float logoWidth = logoHeight * logo.getWidth() / logo.getHeight();
+                stream.drawImage(logo, (width - logoWidth) / 2f, height - 93f, logoWidth, logoHeight);
+            }
+        }
+        drawCentered(stream, bold, 8.6f, "NỀN TẢNG HỌC TẬP TRỰC TUYẾN • CHỨNG CHỈ ĐIỆN TỬ",
+                width / 2f, height - 110f, BRASS);
+    }
 
-        // Card title
-        drawCenteredTextAt(stream, boldFont, 8.0f, "MÃ QR XÁC THỰC", cardCenterX, cardY + cardHeight - 16f, COLOR_HEADING);
-        drawCenteredTextAt(stream, regularFont, 6.8f, "KIỂM TRA TRỰC TUYẾN", cardCenterX, cardY + cardHeight - 26f, COLOR_MUTED);
+    private void drawMetadata(PDPageContentStream stream, PDFont regular, PDFont bold, Certificate certificate)
+            throws IOException {
+        String displayDate = DATE_FORMATTER.format(certificate.issuedAt());
+        String hashDate = HASH_DATE_FORMATTER.format(certificate.issuedAt());
+        String hash = computeSecurityHash(
+                certificate.certificateNumber(), certificate.studentName(), certificate.courseTitle(), hashDate);
 
-        // QR Image
+        drawText(stream, bold, 8f, "NGÀY CẤP CHỨNG NHẬN", 60f, 124f, BRASS);
+        drawText(stream, bold, 10.5f, displayDate, 60f, 111f, INK);
+        drawText(stream, bold, 8f, "MÃ CHỨNG NHẬN", 60f, 94f, BRASS);
+        drawText(stream, bold, fittedSize(bold, 9.5f, certificate.certificateNumber(), 215f),
+                certificate.certificateNumber(), 60f, 81f, PINE);
+        drawText(stream, bold, 7.8f, "MÃ BĂM BẢO MẬT (SEC-HASH)", 60f, 64f, BRASS);
+        drawText(stream, regular, 8.7f, hash, 60f, 51.5f, MUTED);
+    }
+
+    private void drawSignature(
+            PDPageContentStream stream, PDFont regular, PDFont bold, float left, float right, boolean instructor,
+            String label, String caption
+    ) throws IOException {
+        float center = (left + right) / 2f;
+        stream.setStrokingColor(PINE);
+        stream.setLineWidth(1.5f);
+
+        if (instructor) {
+            stream.moveTo(center - 46f, 95f);
+            stream.curveTo(center - 26f, 121f, center - 21f, 108f, center - 9f, 107f);
+            stream.curveTo(center + 10f, 106f, center + 11f, 118f, center + 26f, 111f);
+            stream.curveTo(center + 38f, 106f, center + 44f, 115f, center + 46f, 103f);
+            stream.moveTo(center - 34f, 100f);
+            stream.curveTo(center - 24f, 90f, center - 2f, 91f, center + 9f, 94f);
+        } else {
+            stream.moveTo(center - 47f, 97f);
+            stream.curveTo(center - 19f, 121f, center - 20f, 92f, center + 1f, 103f);
+            stream.curveTo(center + 5f, 119f, center + 22f, 98f, center + 47f, 113f);
+        }
+        stream.stroke();
+
+        drawRule(stream, left, 86f, right, 86f, GOLD_RULE, 0.55f);
+        drawCentered(stream, bold, 9f, label, center, 72f, INK);
+        drawCentered(stream, regular, fittedSize(regular, 8.5f, caption, right - left),
+                caption, center, 59f, MUTED);
+    }
+
+    private void drawVerification(
+            PDPageContentStream stream, PDDocument document, PDFont regular, PDFont bold, float width,
+            String verificationUrl
+    ) throws IOException {
+        float cx = width - 168f;
+        float cy = 86f;
+        stream.setNonStrokingColor(SEAL_PAPER);
+        circlePath(stream, cx, cy, 34f);
+        stream.fill();
+        drawCircle(stream, cx, cy, 34f, BRASS, 1.15f);
+        drawCircle(stream, cx, cy, 31.9f, BRASS, 0.55f);
+        drawCentered(stream, bold, 7.2f, "TEM BẢO MẬT", cx, cy + 9f, PINE);
+        drawCentered(stream, bold, 6.0f, "CHỐNG LÀM GIẢ", cx, cy + 0.5f, PINE);
+        for (int star = -2; star <= 2; star++) {
+            drawStar(stream, cx + star * 5.2f, cy - 6.5f);
+        }
+        drawCentered(stream, bold, 5.8f, "EDUALTO VERIFIED", cx, cy - 16f, PINE);
+
         byte[] qrBytes = qrCodeGenerator.generatePng(verificationUrl, 200, 200);
-        PDImageXObject qrImage = PDImageXObject.createFromByteArray(document, qrBytes, "certificate-qr");
-        float qrSize = 78f;
-        float qrX = cardCenterX - (qrSize / 2f);
-        float qrY = cardY + 42f;
-        stream.drawImage(qrImage, qrX, qrY, qrSize, qrSize);
-
-        // Card subtext
-        drawCenteredTextAt(stream, boldFont, 7.2f, "Quét để xem bản gốc", cardCenterX, cardY + 28f, COLOR_PRIMARY_DARK);
-        drawCenteredTextAt(stream, regularFont, 6.2f, "Xác thực tức thì 24/7", cardCenterX, cardY + 16f, COLOR_MUTED);
+        PDImageXObject qr = PDImageXObject.createFromByteArray(document, qrBytes, "certificate-qr");
+        float qrX = width - 122f;
+        float qrY = 61f;
+        stream.setNonStrokingColor(Color.WHITE);
+        stream.setStrokingColor(GOLD_RULE);
+        stream.setLineWidth(0.65f);
+        stream.addRect(qrX - 4f, qrY - 4f, 63f, 63f);
+        stream.fillAndStroke();
+        stream.drawImage(qr, qrX, qrY, 55f, 55f);
+        drawCentered(stream, regular, 8.1f, "Quét xác thực", qrX + 27.5f, 45f, PINE);
     }
 
-    /**
-     * Renders the official EduAlto logo image at the top of the certificate.
-     */
-    private void drawHeaderLogo(PDPageContentStream stream, PDDocument document, PDFont boldFont, PDFont regularFont, float pageWidth) {
-        try (InputStream logoStream = getClass().getResourceAsStream("/images/logo-with-text.png")) {
-            if (logoStream != null) {
-                byte[] logoBytes = logoStream.readAllBytes();
-                PDImageXObject logoImage = PDImageXObject.createFromByteArray(document, logoBytes, "edualto-logo");
-                float targetHeight = 44f;
-                float targetWidth = targetHeight * (logoImage.getWidth() / (float) logoImage.getHeight());
-                float logoX = (pageWidth - targetWidth) / 2f;
-                float logoY = 496f;
-                stream.drawImage(logoImage, logoX, logoY, targetWidth, targetHeight);
-                drawCenteredText(stream, regularFont, 8.5f, "NỀN TẢNG HỌC TẬP TRỰC TUYẾN", 482f, pageWidth, COLOR_MUTED);
-                return;
+    private PDFont loadFont(PDDocument document, String resourcePath) throws IOException {
+        try (InputStream input = getClass().getResourceAsStream(resourcePath)) {
+            if (input == null) {
+                throw new IOException("Missing certificate font: " + resourcePath);
             }
-        } catch (Exception ignored) {
-            // fallback
+            return PDType0Font.load(document, input, true);
         }
+    }
+
+    private TextBlock fitBlock(String raw, PDFont font, float size, float minSize, float maxWidth, int maxLines)
+            throws IOException {
+        String text = supportedText(raw, font);
+        for (float candidate = size; candidate >= minSize; candidate -= 1f) {
+            List<String> lines = wrap(text, font, candidate, maxWidth);
+            if (!lines.isEmpty() && lines.size() <= maxLines) {
+                return new TextBlock(lines, candidate);
+            }
+        }
+        List<String> lines = wrap(text, font, minSize, maxWidth);
+        if (!lines.isEmpty() && lines.size() <= maxLines) {
+            return new TextBlock(lines, minSize);
+        }
+        // Prefer shrinking the complete field to truncating a legitimate name or course title.
+        return new TextBlock(List.of(text), fittedSize(font, minSize, text, maxWidth));
+    }
+
+    private List<String> wrap(String text, PDFont font, float size, float maxWidth) throws IOException {
+        List<String> lines = new ArrayList<>();
+        String line = "";
+        for (String word : text.split("\\s+")) {
+            String combined = line.isEmpty() ? word : line + " " + word;
+            if (!line.isEmpty() && textWidth(font, size, combined) > maxWidth) {
+                lines.add(line);
+                line = word;
+            } else {
+                line = combined;
+            }
+            if (textWidth(font, size, line) > maxWidth) {
+                return List.of();
+            }
+        }
+        lines.add(line);
+        return lines;
+    }
+
+    private float drawTextBlock(
+            PDPageContentStream stream, PDFont font, TextBlock block, float center, float baseline, Color color
+    ) throws IOException {
+        for (int index = 0; index < block.lines().size(); index++) {
+            drawCentered(stream, font, block.fontSize(), block.lines().get(index),
+                    center, baseline - index * block.leading(), color);
+        }
+        return baseline - (block.lines().size() - 1) * block.leading();
+    }
+
+    private float fittedSize(PDFont font, float size, String text, float maxWidth) throws IOException {
+        float width = textWidth(font, size, supportedText(text, font));
+        return width > maxWidth ? size * maxWidth / width : size;
+    }
+
+    private float textWidth(PDFont font, float size, String supportedText) throws IOException {
+        return font.getStringWidth(supportedText) * size / 1000f;
+    }
+
+    private String supportedText(String text, PDFont font) throws IOException {
+        if (text == null) {
+            return "";
+        }
+        String normalized = Normalizer.normalize(text, Normalizer.Form.NFC).replaceAll("[\\p{Cntrl}]", " ");
         try {
-            drawCenteredText(stream, boldFont, 16, "E D U A L T O", 522, pageWidth, COLOR_PRIMARY);
-            drawCenteredText(stream, regularFont, 9, "NỀN TẢNG HỌC TẬP TRỰC TUYẾN", 506, pageWidth, COLOR_MUTED);
-        } catch (IOException ignored) {
-        }
-    }
-
-    /**
-     * Draws decorative multi-layer borders and anti-counterfeiting microtext.
-     */
-    private void drawDecorativeBorders(PDPageContentStream stream, PDFont font, float pageWidth, float pageHeight) throws IOException {
-        // Outer primary frame
-        stream.setStrokingColor(COLOR_PRIMARY);
-        stream.setLineWidth(3.0f);
-        stream.addRect(22, 22, pageWidth - 44, pageHeight - 44);
-        stream.stroke();
-
-        // Middle gold frame
-        stream.setStrokingColor(COLOR_GOLD);
-        stream.setLineWidth(1.0f);
-        stream.addRect(28, 28, pageWidth - 56, pageHeight - 56);
-        stream.stroke();
-
-        // Microtext security line along inner perimeter
-        String microtext = " • EDUALTO SECURE CERTIFICATE • TEM BẢO MẬT CHỐNG LÀM GIẢ • XÁC THỰC TRỰC TUYẾN • ANTI-COUNTERFEIT PROTECTION";
-        stream.setNonStrokingColor(new Color(160, 195, 185));
-        float textWidth = font.getStringWidth(sanitizeText(microtext, font)) / 1000f * 4.2f;
-        int repetitions = (int) Math.ceil((pageWidth - 70) / textWidth);
-        StringBuilder lineBuilder = new StringBuilder();
-        for (int i = 0; i < repetitions; i++) {
-            lineBuilder.append(microtext);
-        }
-        String fullMicrotext = sanitizeText(lineBuilder.toString(), font);
-
-        drawText(stream, font, 4.2f, fullMicrotext, 34, pageHeight - 34, new Color(170, 200, 190));
-        drawText(stream, font, 4.2f, fullMicrotext, 34, 32, new Color(170, 200, 190));
-
-        // Inner fine border
-        stream.setStrokingColor(COLOR_BORDER_LIGHT);
-        stream.setLineWidth(0.5f);
-        stream.addRect(38, 38, pageWidth - 76, pageHeight - 76);
-        stream.stroke();
-
-        // Corner corner brackets
-        drawCornerBrackets(stream, 38, 38, pageWidth - 76, pageHeight - 76, 14f, COLOR_GOLD);
-    }
-
-    /**
-     * Draws guilloche security wave lines across the certificate.
-     */
-    private void drawGuillochePattern(PDPageContentStream stream, float pageWidth, float pageHeight) throws IOException {
-        stream.setStrokingColor(new Color(236, 248, 243));
-        stream.setLineWidth(0.5f);
-
-        // Subtle waves along top header area
-        for (int w = 0; w < 3; w++) {
-            float baseY = 544f - (w * 5f);
-            stream.moveTo(42, baseY);
-            for (float x = 42; x <= pageWidth - 42; x += 12) {
-                float yOffset = (float) Math.sin((x + w * 25) * 0.04) * 2.8f;
-                stream.lineTo(x, baseY + yOffset);
+            font.encode(normalized);
+            return normalized;
+        } catch (IllegalArgumentException missingGlyph) {
+            // Preserve supported Vietnamese letters when just one exotic glyph is unavailable.
+            StringBuilder result = new StringBuilder();
+            for (int offset = 0; offset < normalized.length();) {
+                int point = normalized.codePointAt(offset);
+                String glyph = new String(Character.toChars(point));
+                offset += Character.charCount(point);
+                try {
+                    font.encode(glyph);
+                    result.append(glyph);
+                } catch (IllegalArgumentException unavailable) {
+                    result.append('?');
+                }
             }
-            stream.stroke();
+            return result.toString();
         }
+    }
 
-        // Subtle waves above footer divider
-        for (int w = 0; w < 3; w++) {
-            float baseY = 256f + (w * 5f);
-            stream.moveTo(42, baseY);
-            for (float x = 42; x <= pageWidth - 42; x += 12) {
-                float yOffset = (float) Math.sin((x + w * 30) * 0.04) * 2.8f;
-                stream.lineTo(x, baseY + yOffset);
+    private void drawText(PDPageContentStream stream, PDFont font, float size, String text, float x, float y,
+            Color color) throws IOException {
+        stream.setNonStrokingColor(color);
+        stream.beginText();
+        stream.setFont(font, size);
+        stream.newLineAtOffset(x, y);
+        stream.showText(supportedText(text, font));
+        stream.endText();
+    }
+
+    private void drawCentered(PDPageContentStream stream, PDFont font, float size, String text, float center, float y,
+            Color color) throws IOException {
+        float textWidth = textWidth(font, size, supportedText(text, font));
+        drawText(stream, font, size, text, center - textWidth / 2f, y, color);
+    }
+
+    private void drawFrame(PDPageContentStream stream, float inset, float width, float height, Color color,
+            float lineWidth) throws IOException {
+        stream.setStrokingColor(color);
+        stream.setLineWidth(lineWidth);
+        stream.addRect(inset, inset, width - 2 * inset, height - 2 * inset);
+        stream.stroke();
+    }
+
+    private void drawCorner(PDPageContentStream stream, float x, float y, float endX, float endY) throws IOException {
+        stream.setStrokingColor(BRASS);
+        stream.setLineWidth(0.55f);
+        stream.moveTo(endX, y);
+        stream.lineTo(x, y);
+        stream.lineTo(x, endY);
+        stream.stroke();
+    }
+
+    private void drawRule(PDPageContentStream stream, float x1, float y1, float x2, float y2, Color color,
+            float lineWidth) throws IOException {
+        stream.setStrokingColor(color);
+        stream.setLineWidth(lineWidth);
+        stream.moveTo(x1, y1);
+        stream.lineTo(x2, y2);
+        stream.stroke();
+    }
+
+    private void drawCircle(PDPageContentStream stream, float cx, float cy, float radius, Color color, float lineWidth)
+            throws IOException {
+        stream.setStrokingColor(color);
+        stream.setLineWidth(lineWidth);
+        circlePath(stream, cx, cy, radius);
+        stream.stroke();
+    }
+
+    private void circlePath(PDPageContentStream stream, float cx, float cy, float r) throws IOException {
+        float k = 0.55228475f * r;
+        stream.moveTo(cx - r, cy);
+        stream.curveTo(cx - r, cy + k, cx - k, cy + r, cx, cy + r);
+        stream.curveTo(cx + k, cy + r, cx + r, cy + k, cx + r, cy);
+        stream.curveTo(cx + r, cy - k, cx + k, cy - r, cx, cy - r);
+        stream.curveTo(cx - k, cy - r, cx - r, cy - k, cx - r, cy);
+        stream.closePath();
+    }
+
+    private void drawStar(PDPageContentStream stream, float cx, float cy) throws IOException {
+        stream.setNonStrokingColor(BRASS);
+        for (int point = 0; point < 10; point++) {
+            double angle = point * Math.PI / 5 + Math.PI / 2;
+            float radius = point % 2 == 0 ? 2.05f : 0.9f;
+            float x = cx + (float) (radius * Math.cos(angle));
+            float y = cy + (float) (radius * Math.sin(angle));
+            if (point == 0) {
+                stream.moveTo(x, y);
+            } else {
+                stream.lineTo(x, y);
             }
-            stream.stroke();
         }
+        stream.closePath();
+        stream.fill();
     }
 
-    /**
-     * Draws a subtle background watermark in the center.
-     */
-    private void drawWatermark(PDPageContentStream stream, PDFont font, float pageWidth, float pageHeight) throws IOException {
-        float centerX = pageWidth / 2f;
-        float centerY = 370f;
-
-        // Faint watermark outer circle
-        drawCircle(stream, centerX, centerY, 110f, COLOR_WATERMARK, 1.5f);
-        drawCircle(stream, centerX, centerY, 95f, COLOR_WATERMARK, 0.75f);
-
-        drawCenteredTextAt(stream, font, 24f, "EDUALTO", centerX, centerY + 10f, new Color(242, 249, 246));
-        drawCenteredTextAt(stream, font, 9f, "SECURED & VERIFIED", centerX, centerY - 14f, new Color(240, 248, 245));
+    private void drawDiamond(PDPageContentStream stream, float cx, float cy, float size) throws IOException {
+        stream.setNonStrokingColor(BRASS);
+        stream.moveTo(cx, cy + size);
+        stream.lineTo(cx + size, cy);
+        stream.lineTo(cx, cy - size);
+        stream.lineTo(cx - size, cy);
+        stream.closePath();
+        stream.fill();
     }
 
-    /**
-     * Computes a SHA-256 integrity hash for anti-tampering verification.
-     */
     private String computeSecurityHash(String certNumber, String studentName, String courseTitle, String date) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -345,200 +444,14 @@ public class CertificatePdfGenerator {
                 hex.append(String.format("%02X", hash[i]));
             }
             return "SEC-" + hex.substring(0, 4) + "-" + hex.substring(4, 8) + "-" + hex.substring(8, 12) + "-" + hex.substring(12, 16);
-        } catch (NoSuchAlgorithmException e) {
+        } catch (NoSuchAlgorithmException exception) {
             return "SEC-AUTHENTIC-VALID";
         }
     }
 
-    private void drawRosette(PDPageContentStream stream, float cx, float cy, float outerRadius, float innerRadius, int points, Color fillColor, Color strokeColor, float lineWidth) throws IOException {
-        stream.setNonStrokingColor(fillColor);
-        stream.setStrokingColor(strokeColor);
-        stream.setLineWidth(lineWidth);
-        for (int i = 0; i <= points * 2; i++) {
-            double angle = i * Math.PI / points;
-            float radius = (i % 2 == 0) ? outerRadius : innerRadius;
-            float x = cx + (float) (radius * Math.cos(angle));
-            float y = cy + (float) (radius * Math.sin(angle));
-            if (i == 0) {
-                stream.moveTo(x, y);
-            } else {
-                stream.lineTo(x, y);
-            }
+    private record TextBlock(List<String> lines, float fontSize) {
+        private float leading() {
+            return fontSize * 1.12f;
         }
-        stream.closePath();
-        stream.fillAndStroke();
-    }
-
-    private void drawCircle(PDPageContentStream stream, float cx, float cy, float r, Color strokeColor, float lineWidth) throws IOException {
-        stream.setStrokingColor(strokeColor);
-        stream.setLineWidth(lineWidth);
-        float k = 0.55228475f * r;
-        stream.moveTo(cx - r, cy);
-        stream.curveTo(cx - r, cy + k, cx - k, cy + r, cx, cy + r);
-        stream.curveTo(cx + k, cy + r, cx + r, cy + k, cx + r, cy);
-        stream.curveTo(cx + r, cy - k, cx + k, cy - r, cx, cy - r);
-        stream.curveTo(cx - k, cy - r, cx - r, cy - k, cx - r, cy);
-        stream.stroke();
-    }
-
-    private void fillCircle(PDPageContentStream stream, float cx, float cy, float r, Color fillColor) throws IOException {
-        stream.setNonStrokingColor(fillColor);
-        float k = 0.55228475f * r;
-        stream.moveTo(cx - r, cy);
-        stream.curveTo(cx - r, cy + k, cx - k, cy + r, cx, cy + r);
-        stream.curveTo(cx + k, cy + r, cx + r, cy + k, cx + r, cy);
-        stream.curveTo(cx + r, cy - k, cx + k, cy - r, cx, cy - r);
-        stream.curveTo(cx - k, cy - r, cx - r, cy - k, cx - r, cy);
-        stream.fill();
-    }
-
-    private void drawStar(PDPageContentStream stream, float cx, float cy, float outerRadius, float innerRadius, Color color) throws IOException {
-        stream.setNonStrokingColor(color);
-        int points = 5;
-        for (int i = 0; i < points * 2; i++) {
-            double angle = i * Math.PI / points - Math.PI / 2.0;
-            float radius = (i % 2 == 0) ? outerRadius : innerRadius;
-            float x = cx + (float) (radius * Math.cos(angle));
-            float y = cy + (float) (radius * Math.sin(angle));
-            if (i == 0) {
-                stream.moveTo(x, y);
-            } else {
-                stream.lineTo(x, y);
-            }
-        }
-        stream.closePath();
-        stream.fill();
-    }
-
-    private void drawDiamond(PDPageContentStream stream, float cx, float cy, float size, Color color) throws IOException {
-        stream.setNonStrokingColor(color);
-        stream.moveTo(cx, cy + size);
-        stream.lineTo(cx + size, cy);
-        stream.lineTo(cx, cy - size);
-        stream.lineTo(cx - size, cy);
-        stream.closePath();
-        stream.fill();
-    }
-
-    private void drawRibbonTail(PDPageContentStream stream, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, Color fillColor, Color strokeColor) throws IOException {
-        stream.setNonStrokingColor(fillColor);
-        stream.setStrokingColor(strokeColor);
-        stream.setLineWidth(0.75f);
-        stream.moveTo(x1, y1);
-        stream.lineTo(x2, y2);
-        stream.lineTo(x3, y3);
-        stream.lineTo(x4, y4);
-        stream.closePath();
-        stream.fillAndStroke();
-    }
-
-    private void drawCornerBrackets(PDPageContentStream stream, float x, float y, float width, float height, float bracketSize, Color color) throws IOException {
-        stream.setStrokingColor(color);
-        stream.setLineWidth(1.2f);
-
-        // Bottom-left
-        stream.moveTo(x + bracketSize, y);
-        stream.lineTo(x, y);
-        stream.lineTo(x, y + bracketSize);
-
-        // Top-left
-        stream.moveTo(x, y + height - bracketSize);
-        stream.lineTo(x, y + height);
-        stream.lineTo(x + bracketSize, y + height);
-
-        // Top-right
-        stream.moveTo(x + width - bracketSize, y + height);
-        stream.lineTo(x + width, y + height);
-        stream.lineTo(x + width, y + height - bracketSize);
-
-        // Bottom-right
-        stream.moveTo(x + width, y + bracketSize);
-        stream.lineTo(x + width, y);
-        stream.lineTo(x + width - bracketSize, y);
-
-        stream.stroke();
-    }
-
-    private PDFont loadFont(PDDocument document, String resourcePath, Standard14Fonts.FontName fallbackFontName) {
-        try (InputStream stream = getClass().getResourceAsStream(resourcePath)) {
-            if (stream != null) {
-                return PDType0Font.load(document, stream, true);
-            }
-        } catch (Exception ignored) {
-            // fallback to standard PDF font if custom TTF is unavailable
-        }
-        return new PDType1Font(fallbackFontName);
-    }
-
-    private void drawText(PDPageContentStream stream, PDFont font, float fontSize, String text, float x, float y, Color color) throws IOException {
-        stream.setNonStrokingColor(color);
-        stream.beginText();
-        stream.setFont(font, fontSize);
-        stream.newLineAtOffset(x, y);
-        stream.showText(sanitizeText(text, font));
-        stream.endText();
-    }
-
-    private void drawCenteredText(PDPageContentStream stream, PDFont font, float fontSize, String text, float y, float pageWidth, Color color) throws IOException {
-        String sanitized = sanitizeText(text, font);
-        float textWidth = font.getStringWidth(sanitized) / 1000f * fontSize;
-        float startX = (pageWidth - textWidth) / 2f;
-        stream.setNonStrokingColor(color);
-        stream.beginText();
-        stream.setFont(font, fontSize);
-        stream.newLineAtOffset(startX, y);
-        stream.showText(sanitized);
-        stream.endText();
-    }
-
-    private void drawCenteredTextAt(PDPageContentStream stream, PDFont font, float fontSize, String text, float centerX, float y, Color color) throws IOException {
-        String sanitized = sanitizeText(text, font);
-        float textWidth = font.getStringWidth(sanitized) / 1000f * fontSize;
-        float startX = centerX - (textWidth / 2f);
-        stream.setNonStrokingColor(color);
-        stream.beginText();
-        stream.setFont(font, fontSize);
-        stream.newLineAtOffset(startX, y);
-        stream.showText(sanitized);
-        stream.endText();
-    }
-
-    private String fitText(String text, PDFont font, float fontSize, float maxWidth) throws IOException {
-        String sanitized = sanitizeText(text, font);
-        float textWidth = font.getStringWidth(sanitized) / 1000f * fontSize;
-        if (textWidth <= maxWidth) {
-            return sanitized;
-        }
-        while (textWidth > maxWidth && sanitized.length() > 4) {
-            sanitized = sanitized.substring(0, sanitized.length() - 2).trim();
-            textWidth = font.getStringWidth(sanitized + "...") / 1000f * fontSize;
-        }
-        return sanitized + "...";
-    }
-
-    private String sanitizeText(String text, PDFont font) {
-        if (text == null) {
-            return "";
-        }
-        if (font instanceof PDType0Font type0Font) {
-            try {
-                type0Font.encode(text);
-                return text;
-            } catch (Exception ignored) {
-                String unaccented = removeAccents(text);
-                try {
-                    type0Font.encode(unaccented);
-                    return unaccented;
-                } catch (Exception ignored2) {
-                    return text.replaceAll("[^\\x20-\\x7E]", "");
-                }
-            }
-        }
-        return removeAccents(text);
-    }
-
-    private String removeAccents(String text) {
-        String normalized = Normalizer.normalize(text, Normalizer.Form.NFD);
-        return normalized.replaceAll("\\p{M}", "").replace("Đ", "D").replace("đ", "d");
     }
 }
