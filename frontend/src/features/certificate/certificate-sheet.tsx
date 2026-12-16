@@ -83,7 +83,12 @@ export const CertificateSheet = forwardRef<HTMLDivElement, CertificateSheetProps
         <EngravedFan className={`${styles.engraving} ${styles.engravingTop}`} />
         <EngravedFan className={`${styles.engraving} ${styles.engravingBottom}`} />
         {/* The PDF shares this embossed derivative of the portal’s EduAlto brand mark. */}
-        <img src="/images/certificate-watermark.png" alt="" aria-hidden="true" className={styles.watermark} />
+        <img
+          src="/images/certificate-watermark.png"
+          alt=""
+          aria-hidden="true"
+          className={styles.watermark}
+        />
 
         <header className={styles.header}>
           {/* A native image keeps the logo embedded in the existing PNG export. */}
