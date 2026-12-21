@@ -1,5 +1,9 @@
 import { apiRequest } from "@/lib/api";
-import type { AssistantChatRequest, AssistantChatResponse } from "@/types/assistant";
+import type {
+  AssistantChatRequest,
+  AssistantChatResponse,
+  AssistantSource,
+} from "@/types/assistant";
 
 export const assistantApi = {
   async chat(
@@ -21,18 +25,7 @@ export const assistantApi = {
     return {
       answer: response.answer,
       model: typeof response.model === "string" ? response.model : "",
-      sources: Array.isArray(response.sources)
-        ? response.sources.filter(
-            (source) =>
-              source &&
-              typeof source.id === "string" &&
-              typeof source.title === "string" &&
-              source.title.trim() &&
-              typeof source.url === "string" &&
-              isTrustedSourceUrl(source.url) &&
-              !hasUnsafeUrlCharacters(source.url),
-          )
-        : [],
+      sources: Array.isArray(response.sources) ? response.sources.filter(isAssistantSource) : [],
     };
   },
 };
@@ -44,7 +37,18 @@ function hasUnsafeUrlCharacters(value: string): boolean {
   });
 }
 
-function isTrustedSourceUrl(value: string): boolean {
+export function isAssistantSource(source: AssistantSource | null): source is AssistantSource {
+  return (
+    typeof source?.id === "string" &&
+    typeof source.title === "string" &&
+    Boolean(source.title.trim()) &&
+    typeof source.url === "string" &&
+    isSafeAssistantLink(source.url, "source")
+  );
+}
+
+export function isSafeAssistantLink(value: string, kind: "answer" | "source"): boolean {
+  if (hasUnsafeUrlCharacters(value)) return false;
   if (
     /^\/(?:courses|learning|instructor\/courses|register|login|forgot-password)(?:\/|$|\?)/.test(
       value,
@@ -53,13 +57,15 @@ function isTrustedSourceUrl(value: string): boolean {
   ) {
     return true;
   }
+  if (!/^https:\/\/[^/]/i.test(value)) return false;
   try {
     const url = new URL(value);
     return (
       url.protocol === "https:" &&
       !url.username &&
       !url.password &&
-      (url.hostname === "moet.gov.vn" ||
+      (kind === "answer" ||
+        url.hostname === "moet.gov.vn" ||
         url.hostname.endsWith(".moet.gov.vn") ||
         url.hostname.endsWith(".gov.vn") ||
         url.hostname === "chinhphu.vn" ||

@@ -7,8 +7,9 @@ import Image from "next/image";
 import { ArrowUp, BookOpen, ChevronDown, Clock3, MessageCircle, Plus, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { type FormEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
+import { AssistantMarkdown } from "@/components/assistant-markdown";
 import { ApiClientError } from "@/lib/api";
-import { assistantApi } from "@/lib/assistant-client";
+import { assistantApi, isAssistantSource } from "@/lib/assistant-client";
 import { useAuthSession } from "@/lib/auth-session";
 import type { AssistantChatRequest, AssistantSource } from "@/types/assistant";
 
@@ -55,12 +56,7 @@ function readStoredMessages(storageKey: string): ChatMessage[] {
         text: message.text.slice(0, 8000),
         ...(Array.isArray(message.sources)
           ? {
-              sources: message.sources.filter(
-                (source) =>
-                  typeof source?.id === "string" &&
-                  typeof source.title === "string" &&
-                  typeof source.url === "string",
-              ),
+              sources: message.sources.filter(isAssistantSource),
             }
           : {}),
       }));
@@ -404,12 +400,14 @@ export function LearningAssistant() {
   }
 
   return (
-    <div className="pointer-events-none fixed bottom-5 right-5 z-[60] sm:bottom-7 sm:right-7">
+    <div
+      className={`pointer-events-none fixed bottom-5 right-5 w-[min(368px,calc(100%-40px))] sm:bottom-7 sm:right-7 ${isOpen ? "z-[75]" : "z-[60]"}`}
+    >
       <section
         aria-label="Trợ lý học tập EduAlto"
         aria-hidden={!isOpen}
         inert={!isOpen}
-        className={`assistant-panel relative mb-4 flex h-[min(540px,calc(100dvh-112px))] w-[min(368px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_20px_60px_rgba(16,26,44,0.18)] transition-opacity duration-150 ease-out ${
+        className={`assistant-panel relative mb-4 flex h-[min(540px,calc(100dvh-112px))] w-full flex-col overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_20px_60px_rgba(16,26,44,0.18)] transition-opacity duration-150 ease-out ${
           isOpen
             ? "opacity-100 pointer-events-auto visible"
             : "pointer-events-none opacity-0 invisible"
@@ -525,13 +523,17 @@ export function LearningAssistant() {
                       <div className="w-10 shrink-0" aria-hidden="true" />
                     ))}
                   <div
-                    className={`assistant-message max-w-[84%] rounded-2xl px-4 py-3 text-sm leading-6 ${
+                    className={`assistant-message min-w-0 max-w-[84%] rounded-2xl px-4 py-3 text-sm leading-6 [overflow-wrap:anywhere] ${
                       message.role === "user"
                         ? "rounded-br-md bg-[#20b486] text-white"
                         : "rounded-bl-md bg-[#f5fbf9] text-[#344054]"
                     }`}
                   >
-                    <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                    {message.role === "assistant" ? (
+                      <AssistantMarkdown text={message.text} />
+                    ) : (
+                      <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                    )}
                     {message.role === "assistant" && Boolean(message.sources?.length) && (
                       <div className="mt-3 border-t border-[#dce7e2] pt-2">
                         <p className="mb-1 text-[11px] font-semibold text-[#667085]">
