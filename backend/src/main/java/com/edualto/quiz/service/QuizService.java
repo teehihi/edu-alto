@@ -125,8 +125,10 @@ public class QuizService {
         }
 
         List<QuizQuestion> questions = buildQuestions(request);
-        return toInstructorResponse(quizzes.save(new Quiz(lessonId, request.passingScore(),
-                request.questionsPerAttempt(), request.durationMinutes(), questions)), true);
+        Quiz quiz = new Quiz(lessonId, request.passingScore(), request.questionsPerAttempt(),
+                request.durationMinutes(), questions);
+        applyDeadline(quiz, request);
+        return toInstructorResponse(quizzes.save(quiz), true);
     }
 
     @Transactional(readOnly = true)
@@ -156,6 +158,7 @@ public class QuizService {
         }
         quiz.replaceContent(request.passingScore(), request.questionsPerAttempt(), request.durationMinutes(),
                 buildQuestions(request));
+        applyDeadline(quiz, request);
         return toInstructorResponse(quizzes.save(quiz), true);
     }
 
@@ -429,9 +432,19 @@ public class QuizService {
         }
     }
 
+    private void applyDeadline(Quiz quiz, CreateQuizRequest request) {
+        if (request.dueAt() != null && Boolean.TRUE.equals(request.clearDueAt())) {
+            throw badRequest("QUIZ_DEADLINE_CONFLICT", "Không thể vừa đặt vừa xóa hạn nộp");
+        }
+        // Older clients omit the deadline when editing quiz content.
+        if (Boolean.TRUE.equals(request.clearDueAt()) || request.dueAt() != null) {
+            quiz.setDueAt(request.dueAt());
+        }
+    }
+
     private QuizResponse toResponse(Quiz quiz, String lessonTitle) {
         return new QuizResponse(quiz.getId(), quiz.getLessonId(), lessonTitle, quiz.getPassingScore(),
-                quiz.getQuestions().size(), quiz.getQuestionsPerAttempt(), quiz.getDurationMinutes(), List.of());
+                quiz.getQuestions().size(), quiz.getQuestionsPerAttempt(), quiz.getDurationMinutes(), quiz.getDueAt(), List.of());
     }
 
     private QuizResponse.Question toQuestionResponse(QuizQuestion question, int position) {
@@ -471,7 +484,7 @@ public class QuizService {
                                 option.getId(), option.getLabel(), option.isCorrect(), option.getPosition())).toList()))
                 .toList();
         return new InstructorQuizResponse(quiz.getId(), quiz.getLessonId(), quiz.getPassingScore(),
-                quiz.getQuestionsPerAttempt(), quiz.getDurationMinutes(), editable, questions);
+                quiz.getQuestionsPerAttempt(), quiz.getDurationMinutes(), quiz.getDueAt(), editable, questions);
     }
 
     private BusinessException lessonNotFound() { return notFound("LESSON_NOT_FOUND", "Không tìm thấy bài học"); }

@@ -78,7 +78,13 @@ export function VideoCheckpointQuestion({ lessonId, question, onCorrect, onUnava
               <input
                 type="radio"
                 name="answer"
-                className="focus-ring size-4 shrink-0 accent-[#087a5b]"
+                className="focus-ring size-4 shrink-0 appearance-none rounded-full border-2 border-[#98a2b3] bg-white bg-center bg-no-repeat transition-colors checked:border-primary hover:border-primary forced-colors:appearance-auto"
+                style={{
+                  backgroundImage:
+                    selected === index
+                      ? "radial-gradient(circle, #20b486 0 38%, transparent 42%)"
+                      : undefined,
+                }}
                 checked={selected === index}
                 onChange={() => {
                   setSelected(index);

@@ -51,6 +51,8 @@ type Props = {
   createSubtests: boolean;
   questionsPerAttempt: string;
   durationMinutes: string;
+  dueAt: string;
+  onDueAtChange: (value: string) => void;
   onPassingScoreChange: (value: string) => void;
   onCreateSubtestsChange: (value: boolean) => void;
   onQuestionsPerAttemptChange: (value: string) => void;
@@ -89,6 +91,8 @@ export function QuizAuthoringFields({
   createSubtests,
   questionsPerAttempt,
   durationMinutes,
+  dueAt,
+  onDueAtChange,
   onPassingScoreChange,
   onCreateSubtestsChange,
   onQuestionsPerAttemptChange,
@@ -839,6 +843,24 @@ export function QuizAuthoringFields({
               0 hoặc để trống = không giới hạn thời gian.
             </p>
           </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <label htmlFor="quiz-due-at" className="block text-xs font-medium text-[#52647d]">
+            Hạn nộp (không bắt buộc)
+          </label>
+          <input
+            id="quiz-due-at"
+            type="datetime-local"
+            value={dueAt}
+            disabled={controlsDisabled}
+            aria-describedby="quiz-due-at-help"
+            onChange={(event) => onDueAtChange(event.target.value)}
+            className="focus-ring mt-1.5 h-9 w-full max-w-xs rounded-lg border border-slate-200 px-3 text-sm text-heading disabled:bg-slate-100"
+          />
+          <p id="quiz-due-at-help" className="mt-1.5 text-xs text-[#62748e]">
+            Theo múi giờ thiết bị. Dùng để nhắc học viên, không khóa bài khi quá hạn.
+          </p>
         </div>
 
         {questions.map((question, questionIndex) => (

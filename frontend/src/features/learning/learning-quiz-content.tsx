@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  CalendarClock,
   CheckCircle2,
   CircleAlert,
   Clock3,
+  ClipboardCheck,
   Eye,
   LoaderCircle,
   Play,
@@ -40,6 +42,7 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
   const [quiz, setQuiz] = useState<LearningQuiz | null>(null);
   const [session, setSession] = useState<LearningQuizSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const rules = useRef<HTMLDialogElement>(null);
   const [starting, setStarting] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [startError, setStartError] = useState("");
@@ -205,6 +208,7 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
 
   async function startAttempt() {
     if (!quiz || starting) return;
+    rules.current?.close();
     setStarting(true);
     setStartError("");
     setSubmitError("");
@@ -214,6 +218,7 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
       const startedSession = await startLearningQuiz(token, lessonId);
       if (activeLessonId.current !== lessonId) return;
       timerExpiredSubmit.current = false;
+      lastFocusEventAt.current = 0;
       const storedDraft = storageKeyRef.current ? readDraft(storageKeyRef.current) : null;
       const draftToResume =
         storedDraft && storedDraft.quizId === quiz.id && storedDraft.sessionId === startedSession.id
@@ -455,7 +460,8 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
           {attempt.activityEventCount > 0 ? (
             <p className="flex items-start gap-2 border-t border-[#edf1ef] px-5 py-3 text-xs leading-5 text-[#667085] sm:px-7">
               <Eye aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-              Đã ghi nhận {attempt.activityEventCount} lần chuyển tab hoặc cửa sổ trong lượt làm.
+              Đã lưu {attempt.activityEventCount} tín hiệu tab bị ẩn hoặc cửa sổ mất tiêu điểm trong
+              lượt làm.
             </p>
           ) : null}
         </div>
@@ -569,24 +575,10 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
               <span>Không giới hạn thời gian</span>
             )}
           </div>
+          {quiz.dueAt ? <QuizDeadline dueAt={quiz.dueAt} /> : null}
         </div>
 
-        <div className="rounded-xl border border-[#e4ece8] bg-white p-4 md:p-5">
-          <div className="flex items-start gap-3">
-            <Eye className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-            <div>
-              <h3 className="text-sm font-semibold text-[#101a2c]">Theo dõi trong lúc làm bài</h3>
-              <p className="mt-1 text-sm leading-6 text-[#667085]">
-                Khi bạn nộp bài, hệ thống lưu số lần chuyển sang tab hoặc cửa sổ khác trong lượt
-                làm. Đây là dấu hiệu tham khảo, không phải kết luận gian lận.
-              </p>
-              <p className="mt-2 text-xs leading-5 text-[#667085]">
-                Trình duyệt không cho biết bạn đã mở ứng dụng hay trang nào. Ghi nhận thao tác không
-                khóa thiết bị và không chặn việc chuyển tab.
-              </p>
-            </div>
-          </div>
-        </div>
+        <p className="text-sm leading-6 text-muted">Bạn có thể xem thể lệ trước khi nhận đề.</p>
 
         {hasLocalDraft ? (
           <p className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm leading-6 text-sky-900">
@@ -602,7 +594,8 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
 
         <button
           type="button"
-          onClick={() => void startAttempt()}
+          aria-haspopup="dialog"
+          onClick={() => rules.current?.showModal()}
           disabled={starting}
           className="focus-ring inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white transition hover:bg-[#159e75] disabled:cursor-wait disabled:opacity-70 sm:w-auto"
         >
@@ -617,6 +610,87 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
               ? "Tiếp tục bài kiểm tra"
               : "Bắt đầu làm bài"}
         </button>
+        <dialog
+          ref={rules}
+          aria-labelledby="quiz-rules-title"
+          aria-describedby="quiz-rules-details"
+          className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100%-2rem))] max-w-none overflow-y-auto overscroll-contain rounded-2xl border border-[#dfe9e4] bg-white p-0 text-heading shadow-xl backdrop:bg-slate-900/45"
+        >
+          <div className="space-y-5 p-5 sm:p-6">
+            <header className="flex items-start gap-3">
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#eaf7f3] text-primary-dark">
+                <ClipboardCheck className="size-6" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="quiz-rules-title" className="text-lg font-bold">
+                  Thể lệ bài kiểm tra
+                </h2>
+                <p className="mt-0.5 text-sm text-muted [overflow-wrap:anywhere]">
+                  {quiz.lessonTitle}
+                </p>
+              </div>
+            </header>
+            <dl className="grid grid-cols-3 divide-x divide-[#d2e8df] rounded-xl bg-[#f1faf6] py-3 text-center">
+              {[
+                ["Số câu", displayedCount],
+                [
+                  "Thời gian",
+                  quiz.durationMinutes > 0 ? `${quiz.durationMinutes} phút` : "Không giới hạn",
+                ],
+                ["Điểm đạt", `${formatScore(quiz.passingScore)}%`],
+              ].map(([label, value]) => (
+                <div key={label} className="px-1.5">
+                  <dt className="text-xs text-slate-600">{label}</dt>
+                  <dd className="mt-1 text-sm font-semibold">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {quiz.dueAt ? <QuizDeadline dueAt={quiz.dueAt} /> : null}
+            <div id="quiz-rules-details" className="space-y-3 text-sm leading-6 text-slate-600">
+              {hasLocalDraft ? (
+                <p>
+                  Phiên còn hiệu lực sẽ giữ câu trả lời đã lưu và thời hạn ban đầu. Nếu phiên đã hết
+                  hạn, hệ thống sẽ mở lượt mới.
+                </p>
+              ) : quiz.durationMinutes > 0 ? (
+                <p>
+                  Thời gian bắt đầu tính khi bạn nhận đề. Khi hết giờ, hệ thống tự nộp các câu đã
+                  trả lời.
+                </p>
+              ) : null}
+              <p>Khi bạn nộp bài, EduAlto lưu các tín hiệu sau để tham khảo.</p>
+              <ul className="list-disc space-y-1 pl-5 marker:text-primary-dark">
+                <li>
+                  <strong className="font-semibold text-heading">Tab bị ẩn</strong> khi bạn chuyển
+                  tab hoặc thu nhỏ trình duyệt.
+                </li>
+                <li>
+                  <strong className="font-semibold text-heading">Cửa sổ mất tiêu điểm</strong> khi
+                  bạn chuyển sang cửa sổ khác, kể cả khi bài làm vẫn hiển thị.
+                </li>
+              </ul>
+              <p>EduAlto không biết bạn mở trang nào và không tự trừ điểm vì các tín hiệu này.</p>
+            </div>
+            <div className="flex gap-3 border-t border-[#edf1ef] pt-4">
+              <button
+                type="button"
+                className="focus-ring min-h-11 flex-1 rounded-lg border border-[#ccd9d4] px-3 text-sm font-semibold hover:bg-slate-50"
+                onClick={() => rules.current?.close()}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="focus-ring inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-60"
+                disabled={starting}
+                onClick={() => void startAttempt()}
+              >
+                <Play className="size-4" aria-hidden="true" />
+                {hasLocalDraft ? "Tiếp tục" : "Bắt đầu"}
+              </button>
+            </div>
+          </div>
+        </dialog>
       </section>
     );
   }
@@ -877,4 +951,25 @@ function formatRemaining(seconds: number) {
     .padStart(2, "0");
   const rest = (seconds % 60).toString().padStart(2, "0");
   return `${minutes}:${rest}`;
+}
+
+function QuizDeadline({ dueAt }: { dueAt: string }) {
+  const deadline = new Date(dueAt);
+  if (!Number.isFinite(deadline.getTime())) return null;
+  const label = new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(deadline);
+  return (
+    <p className="mt-3 flex items-center gap-1.5 text-sm font-medium text-heading">
+      <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>
+        Hạn nộp: <time dateTime={dueAt}>{label}</time>
+      </span>
+    </p>
+  );
 }

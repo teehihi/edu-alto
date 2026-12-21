@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -130,6 +131,59 @@ class QuizIntegrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject("select count(*) from quiz_attempt_answers", Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from learning_progress where lesson_id = ?", Integer.class,
                 lesson.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void quizDeadlineIsOptionalVisiblePreservedAndCanBeCleared() throws Exception {
+        User instructor = createUser(RoleName.INSTRUCTOR);
+        User student = createUser(RoleName.STUDENT);
+        Course course = createCourse(instructor);
+        Section section = sections.save(new Section(UUID.randomUUID(), course.getId(), "Chương 1", null, 1));
+        Lesson lesson = lessons.save(new Lesson(UUID.randomUUID(), section.getId(), "Bài kiểm tra", null,
+                null, null, LessonType.QUIZ, 1, 300, false, null, LessonStatus.PUBLISHED));
+        enrollments.enroll(student.getId(), course.getId());
+
+        String body = """
+                {"passingScore":70,"questionsPerAttempt":0,"durationMinutes":30,"questions":[
+                  {"prompt":"2 + 2 bằng bao nhiêu?","options":[{"label":"3","correct":false},{"label":"4","correct":true}]}
+                ]}
+                """;
+        String instructorPath = "/api/v1/instructor/lessons/{lessonId}/quiz";
+        String studentPath = "/api/v1/lessons/{lessonId}/quiz";
+        String instructorToken = bearer(instructor);
+        String studentToken = bearer(student);
+        // The past calendar deadline must not prevent a new attempt.
+        String dueAt = "2026-01-02T08:00:00Z";
+
+        mockMvc.perform(post(instructorPath, lesson.getId()).header("Authorization", instructorToken)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dueAt").doesNotExist());
+        mockMvc.perform(put(instructorPath, lesson.getId()).header("Authorization", instructorToken)
+                        .contentType("application/json")
+                        .content(body.replaceFirst("passingScore", "dueAt\":\"%s\",\"passingScore".formatted(dueAt))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dueAt").value(dueAt));
+        mockMvc.perform(put(instructorPath, lesson.getId()).header("Authorization", instructorToken)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dueAt").value(dueAt));
+        mockMvc.perform(get(studentPath, lesson.getId()).header("Authorization", studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dueAt").value(dueAt))
+                .andExpect(jsonPath("$.data.durationMinutes").value(30));
+        mockMvc.perform(put(instructorPath, lesson.getId()).header("Authorization", instructorToken)
+                        .contentType("application/json")
+                        .content(body.replaceFirst("passingScore", "clearDueAt\":true,\"passingScore")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dueAt").doesNotExist());
+        mockMvc.perform(put(instructorPath, lesson.getId()).header("Authorization", instructorToken)
+                        .contentType("application/json")
+                        .content(body.replaceFirst("passingScore", "dueAt\":\"%s\",\"passingScore".formatted(dueAt))))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/lessons/{lessonId}/quiz-sessions", lesson.getId())
+                        .header("Authorization", studentToken))
+                .andExpect(status().isOk());
     }
 
     @Test

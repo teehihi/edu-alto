@@ -2,12 +2,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InstructorAnalyticsPage } from "./instructor-analytics-page";
 import {
+  fetchEarlySupportPreview,
   fetchInstructorAnalyticsOverview,
+  sendEarlySupportReminder,
+  type EarlySupportPreview,
   type InstructorAnalyticsOverview,
 } from "@/lib/instructor-analytics-client";
 
 vi.mock("@/lib/instructor-analytics-client", () => ({
+  fetchEarlySupportPreview: vi.fn(),
   fetchInstructorAnalyticsOverview: vi.fn(),
+  sendEarlySupportReminder: vi.fn(),
 }));
 
 vi.mock("@/features/auth/auth-client", () => ({
@@ -192,7 +197,7 @@ describe("InstructorAnalyticsPage", () => {
     });
   });
 
-  it("renders at-risk students section with ML prediction indicators", async () => {
+  it("renders early support evidence and server support status without ML predictions", async () => {
     const overviewWithAtRisk: InstructorAnalyticsOverview = {
       ...mockOverview,
       atRiskStudents: [
@@ -202,15 +207,18 @@ describe("InstructorAnalyticsPage", () => {
           studentEmail: "long@example.com",
           courseId: "course-1",
           courseTitle: "Lập trình React & Next.js chuyên sâu",
-          riskLevel: "HIGH",
           statusBadge: "Cần hỗ trợ",
-          badgeColor: "rose",
-          completionProbabilityPercentage: 20,
-          primaryFactor: "INACTIVE_DAYS",
           primaryFactorLabel: "Nghỉ 15 ngày",
-          daysInactive: 15,
+          daysSinceLastActivity: 15,
           enrolledAt: "2026-10-01T00:00:00Z",
-          actionHref: "/instructor/courses/course-1/overview",
+          support: {
+            status: "NOT_SENT",
+            emailStatus: "UNAVAILABLE",
+            remindedAt: null,
+            returnedAt: null,
+            nextAllowedAt: null,
+            canSend: true,
+          },
         },
       ],
     };
@@ -224,10 +232,79 @@ describe("InstructorAnalyticsPage", () => {
       expect(screen.getByText("1 học viên")).toBeInTheDocument();
       expect(screen.getByText("Lê Hoàng Long")).toBeInTheDocument();
       expect(screen.getByText("long@example.com")).toBeInTheDocument();
-      expect(screen.getByText("Cần hỗ trợ")).toBeInTheDocument();
-      expect(screen.getAllByText("Nghỉ 15 ngày")).toHaveLength(2);
-      expect(screen.getByText("20%")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: /Hỗ trợ/i })).toBeInTheDocument();
+      expect(screen.getByText("Nghỉ 15 ngày")).toBeInTheDocument();
+      expect(screen.getByText("Chưa nhắc")).toBeInTheDocument();
+      expect(screen.getByText("Email chưa bật hoặc không khả dụng")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /mở hỗ trợ cho lê hoàng long/i }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/dự báo nguy cơ/i)).not.toBeInTheDocument();
+      expect(screen.queryByText("20%")).not.toBeInTheDocument();
     });
+  });
+
+  it("requires preview approval, prevents duplicate sends, and reflects server support status", async () => {
+    const overviewWithStudent: InstructorAnalyticsOverview = {
+      ...mockOverview,
+      atRiskStudents: [
+        {
+          studentId: "st-2",
+          studentName: "Trần Minh An",
+          studentEmail: "an@example.com",
+          courseId: "course-1",
+          courseTitle: "Lập trình React & Next.js chuyên sâu",
+          statusBadge: "Cần hỗ trợ",
+          primaryFactorLabel: "Chưa học bài mới",
+          daysSinceLastActivity: 8,
+          enrolledAt: "2026-10-01T00:00:00Z",
+          support: {
+            status: "NOT_SENT",
+            emailStatus: "READY",
+            remindedAt: null,
+            returnedAt: null,
+            nextAllowedAt: null,
+            canSend: true,
+          },
+        },
+      ],
+    };
+    const preview: EarlySupportPreview = {
+      subject: "Mình cùng tiếp tục khóa học nhé",
+      message: "Chào An, bạn có thể quay lại bài học tiếp theo khi thuận tiện.",
+      lessonTitle: "Hooks trong React",
+      previewId: "preview-1",
+      support: overviewWithStudent.atRiskStudents![0].support!,
+    };
+    const sentSupport = {
+      ...preview.support,
+      status: "REMINDED" as const,
+      emailStatus: "QUEUED" as const,
+      remindedAt: "2026-12-21T03:00:00Z",
+      nextAllowedAt: "2026-12-28T03:00:00Z",
+      canSend: false,
+    };
+
+    vi.mocked(fetchInstructorAnalyticsOverview).mockResolvedValueOnce(overviewWithStudent);
+    vi.mocked(fetchEarlySupportPreview).mockResolvedValueOnce(preview);
+    vi.mocked(sendEarlySupportReminder).mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(sentSupport), 10)),
+    );
+
+    render(<InstructorAnalyticsPage />);
+    await waitFor(() => expect(screen.getByText("Trần Minh An")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /mở hỗ trợ cho trần minh an/i }));
+    await waitFor(() => expect(screen.getByText(preview.message)).toBeInTheDocument());
+    expect(screen.getByText(preview.subject)).toBeInTheDocument();
+    expect(screen.getByText(preview.lessonTitle)).toBeInTheDocument();
+
+    const sendButton = screen.getByRole("button", { name: /duyệt và gửi lời nhắc/i });
+    fireEvent.click(sendButton);
+    fireEvent.click(sendButton);
+
+    await waitFor(() => expect(sendEarlySupportReminder).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText("Đã nhắc")).toBeInTheDocument());
+    expect(screen.getAllByText("Email đang xếp hàng")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /chưa đến thời điểm nhắc lại/i })).toBeDisabled();
   });
 });

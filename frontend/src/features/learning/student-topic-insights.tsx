@@ -19,6 +19,12 @@ const labels = {
   INSUFFICIENT_DATA: "bg-slate-100 text-slate-600",
 };
 
+type TopicLearningTarget = StudentTopicInsight & {
+  lessonId?: string | null;
+  lessonTitle?: string | null;
+  canAccessLesson?: boolean;
+};
+
 function OptionalAdvice() {
   const { getAccessToken } = useAuthSession();
   const [available, setAvailable] = useState(false);
@@ -116,42 +122,9 @@ export function StudentTopicInsights({ topics }: { topics: StudentTopicInsight[]
         Mỗi chủ đề là một chương. Nhận xét dựa trên lần trả lời gần nhất của từng câu trong toàn bộ
         quá trình học và chỉ dùng để tự ôn tập.
       </p>
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
+      <div className="mt-4 grid gap-2">
         {visible.map((topic, index) => (
-          <article key={topic.sectionId} className="min-w-0 rounded-xl border border-slate-200 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <h3 className="min-w-0 break-words text-sm font-semibold text-heading">
-                Chủ đề {index + 1} · {topic.topic}
-              </h3>
-              <span
-                className={cn(
-                  "rounded-full px-2.5 py-1 text-xs font-semibold",
-                  labels[topic.status],
-                )}
-              >
-                {topic.statusLabel}
-              </span>
-            </div>
-            <Link
-              href={`/learning/courses/${topic.courseId}`}
-              className="focus-ring mt-1 inline-flex max-w-full items-center gap-1 break-words text-xs font-medium text-emerald-800 hover:underline"
-            >
-              {topic.courseTitle}
-              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
-            </Link>
-            <p className="mt-3 text-sm font-medium text-slate-800">
-              {topic.status === "INSUFFICIENT_DATA"
-                ? "Cần trả lời ít nhất 3 câu khác nhau để nhận xét."
-                : `Đúng ${topic.latestCorrectAnswers}/${topic.distinctQuestions} câu ở lần trả lời gần nhất`}
-            </p>
-            <p className="mt-1 text-xs leading-5 text-muted">
-              {topic.correctAnswers} lượt đúng · {topic.incorrectAnswers} lượt sai ·{" "}
-              {topic.attempts} lần làm bài
-              <br />
-              Hoàn thành {topic.completedLessons}/{topic.lessonCount} bài · {topic.activeDays} ngày
-              có hoạt động
-            </p>
-          </article>
+          <TopicInsightRow key={topic.sectionId} topic={topic} index={index} />
         ))}
       </div>
       {topics.length > 4 && (
@@ -166,9 +139,7 @@ export function StudentTopicInsights({ topics }: { topics: StudentTopicInsight[]
         </button>
       )}
       <details className="mt-3 text-xs leading-5 text-muted">
-        <summary className="focus-ring w-fit cursor-pointer font-medium">
-          Cách tính nhận xét
-        </summary>
+        <summary className="focus-ring w-fit cursor-pointer font-medium">Cách tính</summary>
         <p className="mt-1">
           Từ 80% câu đúng là điểm mạnh. Từ 50% trở xuống là phần cần củng cố. Các kết quả còn lại
           đang hình thành. Số ngày hoạt động và tiến độ chỉ bổ sung bối cảnh. Nhận xét và gợi ý
@@ -177,5 +148,66 @@ export function StudentTopicInsights({ topics }: { topics: StudentTopicInsight[]
       </details>
       {topics.some((topic) => topic.distinctQuestions >= 3) && <OptionalAdvice />}
     </section>
+  );
+}
+
+function TopicInsightRow({ topic, index }: { topic: StudentTopicInsight; index: number }) {
+  const target = topic as TopicLearningTarget;
+  const canContinuePractice = Boolean(target.lessonId && target.canAccessLesson === true);
+  const actionHref = canContinuePractice
+    ? `/learning/lessons/${encodeURIComponent(target.lessonId as string)}`
+    : `/learning/courses/${encodeURIComponent(topic.courseId)}`;
+  const actionLabel = canContinuePractice ? "Tiếp tục luyện tập" : "Mở khóa học";
+  const missingQuestions = Math.max(0, 3 - topic.distinctQuestions);
+
+  return (
+    <article className="min-w-0 rounded-xl border border-slate-200 p-3 sm:p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <h3 className="min-w-0 break-words text-sm font-semibold text-heading">
+              Chủ đề {index + 1} · {topic.topic}
+            </h3>
+            <span
+              className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", labels[topic.status])}
+            >
+              {topic.statusLabel}
+            </span>
+          </div>
+          <p className="mt-1 break-words text-xs text-muted">{topic.courseTitle}</p>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-muted">
+            <span>
+              Đã học {topic.completedLessons}/{topic.lessonCount} bài
+            </span>
+            <span>Đã trả lời {Math.min(topic.distinctQuestions, 3)}/3 câu khác nhau</span>
+          </div>
+          {topic.status === "INSUFFICIENT_DATA" ? (
+            <p className="mt-2 text-sm font-medium text-slate-800">
+              Cần trả lời ít nhất 3 câu khác nhau để nhận xét (còn thiếu {missingQuestions} câu).
+            </p>
+          ) : (
+            <>
+              <p className="mt-2 text-sm font-medium text-slate-800">
+                Đúng {topic.latestCorrectAnswers}/{topic.distinctQuestions} câu ở lần trả lời gần
+                nhất
+              </p>
+              <p className="mt-1 text-sm leading-5 text-slate-700">{topic.evidenceSummary}</p>
+            </>
+          )}
+          <p className="mt-1 text-xs leading-5 text-muted">
+            {topic.correctAnswers} lượt đúng · {topic.incorrectAnswers} lượt sai · {topic.attempts}{" "}
+            lần làm bài · {topic.activeDays} ngày có hoạt động
+          </p>
+        </div>
+        <Link
+          href={actionHref}
+          className="focus-ring inline-flex min-h-9 shrink-0 items-center justify-center gap-1 self-start rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+          aria-label={`${actionLabel}: ${topic.topic}`}
+        >
+          {actionLabel}
+          <ArrowUpRight className="size-3.5" aria-hidden="true" />
+        </Link>
+      </div>
+    </article>
   );
 }

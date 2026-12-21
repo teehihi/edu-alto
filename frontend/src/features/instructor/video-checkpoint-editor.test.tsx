@@ -80,6 +80,7 @@ describe("VideoCheckpointEditor", () => {
     await user.click(await screen.findByRole("button", { name: "Thêm câu hỏi" }));
     const time = screen.getAllByLabelText(/Mốc video/)[1];
     const submit = screen.getByRole("button", { name: "Duyệt và lưu" });
+    await user.clear(time);
     await user.type(time, "3:00");
     await user.click(submit);
     expect(screen.getByRole("alert")).toHaveTextContent("trước khi video kết thúc");
@@ -97,8 +98,12 @@ describe("VideoCheckpointEditor", () => {
     await user.click(await screen.findByRole("button", { name: "Tải lại" }));
     const prompt = await screen.findByLabelText("Nội dung câu hỏi");
     await user.type(prompt, " (SI)");
-    await user.click(screen.getByRole("button", { name: "Duyệt và lưu" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Chưa lưu được");
+    const submit = screen.getByRole("button", { name: "Duyệt và lưu" });
+    await waitFor(() => expect(submit).toBeEnabled(), { timeout: 10000 });
+    await user.click(submit);
+    expect(await screen.findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent(
+      "Chưa lưu được",
+    );
     expect(prompt).toHaveValue(saved.prompt + " (SI)");
     expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Xóa câu 1" }));
@@ -106,5 +111,54 @@ describe("VideoCheckpointEditor", () => {
     await user.click(screen.getByRole("button", { name: "Gỡ câu hỏi" }));
     expect(saveInstructorCheckpoints).toHaveBeenLastCalledWith("c1", "v1", [], "session");
     expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it("normalizes pasted timestamps on blur and keeps answer selection separate from text editing", async () => {
+    const { user } = open();
+    await user.click(await screen.findByRole("button", { name: "Thêm câu hỏi" }));
+    const group = within(screen.getByRole("group", { name: "Câu 2" }));
+    const time = group.getByLabelText(/Mốc video/);
+    await user.clear(time);
+    await user.type(time, "90");
+    await user.tab();
+    expect(time).toHaveValue("01:30");
+
+    const firstRadio = group.getByRole("radio", { name: /phương án 1/ });
+    const secondRadio = group.getByRole("radio", { name: /phương án 2/ });
+    await user.click(firstRadio);
+    expect(firstRadio).toBeChecked();
+    await user.type(group.getByRole("textbox", { name: "Phương án 1" }), " thêm chữ");
+    expect(firstRadio).toBeChecked();
+    await user.click(secondRadio);
+    expect(firstRadio).not.toBeChecked();
+    expect(secondRadio).toBeChecked();
+
+    await user.clear(time);
+    await user.type(time, "1:60");
+    await user.tab();
+    expect(time).toHaveValue("1:60");
+    expect(group.getByText(/dạng phút:giây/)).toBeInTheDocument();
+  });
+
+  it("embedded can save more than once without submitting the lesson form", async () => {
+    const onLessonSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form onSubmit={onLessonSubmit}>
+        <VideoCheckpointEditor lesson={lesson} courseId="c1" embedded onClose={vi.fn()} />
+      </form>,
+    );
+    const user = userEvent.setup();
+    const prompt = await screen.findByLabelText("Nội dung câu hỏi");
+    await user.type(prompt, " mới");
+    const save = screen.getByRole("button", { name: "Duyệt và lưu" });
+    await user.click(save);
+    await waitFor(() => expect(save).toBeDisabled(), { timeout: 10000 });
+    expect(screen.queryByText("Đang lưu…")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Nội dung câu hỏi"), " nữa");
+    await user.click(save);
+    await waitFor(() => expect(saveInstructorCheckpoints).toHaveBeenCalledTimes(2), {
+      timeout: 10000,
+    });
+    expect(onLessonSubmit).not.toHaveBeenCalled();
   });
 });

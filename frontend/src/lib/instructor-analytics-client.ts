@@ -39,15 +39,38 @@ export interface InstructorAtRiskStudent {
   studentEmail: string;
   courseId: string;
   courseTitle: string;
-  riskLevel: "HIGH" | "MEDIUM" | "LOW" | string;
   statusBadge: string;
-  badgeColor: "rose" | "amber" | "emerald" | string;
-  completionProbabilityPercentage: number;
-  primaryFactor: string;
   primaryFactorLabel: string;
-  daysInactive: number;
+  daysSinceLastActivity?: number;
   enrolledAt: string;
-  actionHref: string;
+  support?: InstructorEarlySupport;
+  /** Legacy fields kept for older overview responses during the backend rollout. */
+  riskLevel?: "HIGH" | "MEDIUM" | "LOW" | string;
+  badgeColor?: "rose" | "amber" | "emerald" | string;
+  completionProbabilityPercentage?: number;
+  primaryFactor?: string;
+  daysInactive?: number;
+  actionHref?: string;
+}
+
+export type EarlySupportStatus = "NOT_SENT" | "REMINDED" | "RETURNED";
+export type EarlySupportEmailStatus = "UNAVAILABLE" | "READY" | "QUEUED" | "SENT" | "FAILED";
+
+export interface InstructorEarlySupport {
+  status: EarlySupportStatus;
+  emailStatus: EarlySupportEmailStatus;
+  remindedAt: string | null;
+  returnedAt: string | null;
+  nextAllowedAt: string | null;
+  canSend: boolean;
+}
+
+export interface EarlySupportPreview {
+  subject: string;
+  message: string;
+  lessonTitle: string;
+  previewId: string;
+  support: InstructorEarlySupport;
 }
 
 export interface InstructorAnalyticsOverview {
@@ -64,5 +87,30 @@ export async function fetchInstructorAnalyticsOverview(
   const query = courseId ? `?courseId=${encodeURIComponent(courseId)}` : "";
   return apiRequest<InstructorAnalyticsOverview>(`/instructor/analytics/overview${query}`, {
     accessToken,
+  });
+}
+
+function earlySupportPath(courseId: string, studentId: string): string {
+  return `/instructor/analytics/courses/${encodeURIComponent(courseId)}/students/${encodeURIComponent(studentId)}/early-support`;
+}
+
+export async function fetchEarlySupportPreview(
+  accessToken: string,
+  courseId: string,
+  studentId: string,
+): Promise<EarlySupportPreview> {
+  return apiRequest<EarlySupportPreview>(earlySupportPath(courseId, studentId), { accessToken });
+}
+
+export async function sendEarlySupportReminder(
+  accessToken: string,
+  courseId: string,
+  studentId: string,
+  previewId: string,
+): Promise<InstructorEarlySupport> {
+  return apiRequest<InstructorEarlySupport>(earlySupportPath(courseId, studentId), {
+    accessToken,
+    method: "POST",
+    body: { approved: true, previewId },
   });
 }

@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LearningQuizContent } from "./learning-quiz-content";
 
 const { fetchQuizMock, startQuizMock, submitQuizMock } = vi.hoisted(() => ({
@@ -48,7 +48,20 @@ const session = {
 describe("LearningQuizContent", () => {
   const getAccessToken = vi.fn().mockResolvedValue("access-token");
 
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  });
+
   beforeEach(() => {
+    // jsdom does not yet implement native modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+
     vi.unstubAllGlobals();
     vi.clearAllMocks();
     submitQuizMock.mockReset();
@@ -58,6 +71,91 @@ describe("LearningQuizContent", () => {
     getAccessToken.mockResolvedValue("access-token");
     fetchQuizMock.mockResolvedValue(quiz);
     startQuizMock.mockResolvedValue(session);
+  });
+
+  it("opens only the rules, cancels without a session and starts only on confirmation", async () => {
+    const user = userEvent.setup();
+    fetchQuizMock.mockResolvedValueOnce({
+      ...quiz,
+      durationMinutes: 15,
+      questionCount: 8,
+      questionsPerAttempt: 5,
+    });
+    render(<LearningQuizContent lessonId="lesson-1" getAccessToken={getAccessToken} />);
+    const open = await screen.findByRole("button", { name: "Bắt đầu làm bài" });
+    await user.click(open);
+    const dialog = screen.getByRole("dialog", { name: "Thể lệ bài kiểm tra" });
+    expect(dialog).toHaveTextContent(quiz.lessonTitle);
+    expect(within(dialog).getByText("5")).toBeVisible();
+    expect(dialog).toHaveTextContent("15 phút");
+    expect(dialog).toHaveTextContent("70%");
+    expect(dialog).toHaveTextContent("Tab bị ẩn");
+    expect(dialog).toHaveTextContent("Cửa sổ mất tiêu điểm");
+    expect(dialog).toHaveTextContent("không tự trừ điểm");
+    fireEvent.blur(window);
+    await user.click(within(dialog).getByRole("button", { name: "Hủy" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(startQuizMock).not.toHaveBeenCalled();
+    expect(submitQuizMock).not.toHaveBeenCalled();
+    expect(window.localStorage.length).toBe(0);
+    await user.click(open);
+    await user.click(within(dialog).getByRole("button", { name: "Bắt đầu" }));
+    expect(await screen.findByRole("radio", { name: "React" })).toBeVisible();
+    expect(startQuizMock).toHaveBeenCalledOnce();
+    expect(startQuizMock).toHaveBeenCalledWith("access-token", "lesson-1");
+    expect(
+      JSON.parse(window.localStorage.getItem("edualto:quiz-draft:current-session:lesson-1")!)
+        .activityEvents,
+    ).toEqual([]);
+  });
+
+  it("resumes the same saved answers and server deadline after confirmation", async () => {
+    const user = userEvent.setup();
+    const key = "edualto:quiz-draft:current-session:lesson-1";
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        quizId: quiz.id,
+        sessionId: session.id,
+        answers: { "question-1": "option-a" },
+        activityEvents: [],
+      }),
+    );
+    startQuizMock.mockResolvedValueOnce({
+      ...session,
+      expiresAt: new Date(Date.now() + 93000).toISOString(),
+    });
+    fetchQuizMock.mockResolvedValueOnce({ ...quiz, durationMinutes: 15 });
+    render(<LearningQuizContent lessonId="lesson-1" getAccessToken={getAccessToken} />);
+    await user.click(await screen.findByRole("button", { name: "Tiếp tục bài kiểm tra" }));
+    expect(startQuizMock).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("thời hạn ban đầu");
+    await user.click(within(dialog).getByRole("button", { name: "Tiếp tục" }));
+    expect(await screen.findByRole("radio", { name: "React" })).toBeChecked();
+    expect(await screen.findByText(/^01:[23][0-9]$/)).toBeVisible();
+    expect(startQuizMock).toHaveBeenCalledOnce();
+    fireEvent.blur(window);
+    await waitFor(() =>
+      expect(JSON.parse(window.localStorage.getItem(key)!).activityEvents[0]?.eventType).toBe(
+        "WINDOW_BLUR",
+      ),
+    );
+  });
+
+  it("shows the calendar deadline separately from the attempt time limit", async () => {
+    const dueAt = "2026-01-03T02:30:00Z";
+    fetchQuizMock.mockResolvedValueOnce({ ...quiz, dueAt, durationMinutes: 30 });
+    render(<LearningQuizContent lessonId="lesson-1" getAccessToken={getAccessToken} />);
+
+    const user = userEvent.setup();
+    const start = await screen.findByRole("button", { name: "Bắt đầu làm bài" });
+    expect(start).toBeEnabled();
+    await user.click(start);
+    const dialog = within(screen.getByRole("dialog", { name: "Thể lệ bài kiểm tra" }));
+    expect(dialog.getByText(/Hạn nộp:/).querySelector("time")).toHaveAttribute("datetime", dueAt);
+    expect(dialog.getByText("30 phút")).toBeInTheDocument();
   });
 
   it("starts the quiz and confirms a submission with unanswered questions", async () => {
@@ -76,6 +174,7 @@ describe("LearningQuizContent", () => {
     render(<LearningQuizContent lessonId="lesson-1" getAccessToken={getAccessToken} />);
 
     await user.click(await screen.findByRole("button", { name: "Bắt đầu làm bài" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Bắt đầu" }));
     expect(await screen.findByRole("group", { name: /Câu 1/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Nộp bài kiểm tra" }));
 
@@ -108,6 +207,7 @@ describe("LearningQuizContent", () => {
     );
 
     await user.click(await screen.findByRole("button", { name: "Bắt đầu làm bài" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Bắt đầu" }));
     await user.click(await screen.findByRole("radio", { name: "React" }));
     await user.click(screen.getByRole("button", { name: "Nộp bài kiểm tra" }));
 
@@ -130,6 +230,7 @@ describe("LearningQuizContent", () => {
     const user = userEvent.setup();
     render(<LearningQuizContent lessonId="lesson-1" getAccessToken={getAccessToken} />);
     await user.click(await screen.findByRole("button", { name: "Bắt đầu làm bài" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Bắt đầu" }));
     await user.click(await screen.findByRole("radio", { name: "React" }));
     getAccessToken.mockResolvedValueOnce(null);
     await user.click(screen.getByRole("button", { name: "Nộp bài kiểm tra" }));

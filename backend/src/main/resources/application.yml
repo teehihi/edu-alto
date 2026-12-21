@@ -104,8 +104,11 @@ edualto:
       fixed-code: ${OTP_FIXED_CODE:}
   mail:
     enabled: ${MAIL_ENABLED:false}
+    study-reminders-enabled: ${STUDY_REMINDER_EMAIL_ENABLED:true}
     from: ${MAIL_FROM:no-reply@edualto.local}
     sender-name: ${MAIL_SENDER_NAME:EduAlto}
+  study-reminders:
+    automatic-enabled: ${STUDY_REMINDER_AUTOMATIC_ENABLED:true}
   storage:
     r2:
       account-id: ${R2_ACCOUNT_ID:}

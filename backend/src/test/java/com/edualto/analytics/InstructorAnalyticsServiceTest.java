@@ -11,11 +11,14 @@ import com.edualto.analytics.dto.InstructorAnalyticsOverviewResponse;
 import com.edualto.analytics.dto.InstructorAtRiskStudentDto;
 import com.edualto.analytics.dto.InstructorCoursePerformanceDto;
 import com.edualto.analytics.dto.InstructorMonthlyTrendDto;
+import com.edualto.analytics.dto.StudySupport;
 import com.edualto.analytics.repository.InstructorAnalyticsRepository;
 import com.edualto.analytics.service.InstructorAnalyticsService;
+import com.edualto.analytics.service.StudySupportService;
 import com.edualto.common.exception.BusinessException;
 import com.edualto.user.service.UserService;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +37,9 @@ class InstructorAnalyticsServiceTest {
     @Mock
     private UserService users;
 
+    @Mock
+    private StudySupportService support;
+
     private InstructorAnalyticsService service;
 
     private final UUID instructorId = UUID.randomUUID();
@@ -41,7 +47,7 @@ class InstructorAnalyticsServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new InstructorAnalyticsService(repository, users);
+        service = new InstructorAnalyticsService(repository, users, support);
     }
 
     @Test
@@ -83,18 +89,14 @@ class InstructorAnalyticsServiceTest {
                         "nam@edualto.local",
                         courseId,
                         "Lập trình Spring Boot",
-                        "HIGH",
-                        "Cần hỗ trợ",
-                        "rose",
-                        20,
-                        "INACTIVE_DAYS",
-                        "Nghỉ 15 ngày",
+                        "Chưa nhắc",
+                        "15 ngày chưa học",
                         15,
-                        java.time.Instant.now(),
-                        "/learning/courses/" + courseId
+                        Instant.now(),
+                        new StudySupport.Status("NOT_SENT", "UNAVAILABLE", null, null, null, true)
                 )
         );
-        when(repository.findAtRiskStudents(instructorId, null))
+        when(support.roster(instructorId, null))
                 .thenReturn(mockAtRisk);
 
         InstructorAnalyticsOverviewResponse response = service.getOverview(instructorId, null);
@@ -111,7 +113,7 @@ class InstructorAnalyticsServiceTest {
         assertThat(response.coursePerformances()).hasSize(1);
         assertThat(response.atRiskStudents()).hasSize(1);
         assertThat(response.atRiskStudents().get(0).studentName()).isEqualTo("Lê Văn Nam");
-        assertThat(response.atRiskStudents().get(0).statusBadge()).isEqualTo("Cần hỗ trợ");
+        assertThat(response.atRiskStudents().get(0).statusBadge()).isEqualTo("Chưa nhắc");
     }
 
     @Test
