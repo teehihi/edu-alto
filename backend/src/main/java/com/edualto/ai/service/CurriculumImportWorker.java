@@ -4,7 +4,7 @@ import com.edualto.ai.domain.CurriculumImportJob;
 import com.edualto.ai.dto.CurriculumChapterDto;
 import com.edualto.ai.dto.CurriculumImportPreviewDto;
 import com.edualto.ai.dto.CurriculumLessonDto;
-import com.edualto.ai.infrastructure.GeminiClient;
+import com.edualto.ai.infrastructure.AiGenerationClient;
 import com.edualto.ai.repository.CurriculumImportJobRepository;
 import com.edualto.common.exception.BusinessException;
 import com.edualto.course.service.CourseStructureService;
@@ -80,7 +80,7 @@ public class CurriculumImportWorker {
             Output at most 20 chapters, at most 100 lessons total, at most 10 objectives per lesson and at
             most 100000 characters total.
             If the document cannot support any lessons, return empty chapters and explain in warnings.
-            Only return a JSON object matching the JSON schema appended to this instruction.
+            Only return a JSON object matching the supplied schema.
             """;
     private static final String PREVIEW_SCHEMA = """
             {
@@ -123,7 +123,7 @@ public class CurriculumImportWorker {
 
     private final CurriculumImportJobRepository jobs;
     private final CourseStructureService courseStructure;
-    private final GeminiClient gemini;
+    private final AiGenerationClient generator;
     private final EducationPolicyService educationPolicy;
     private final ObjectMapper mapper;
     private final Validator validator;
@@ -138,7 +138,7 @@ public class CurriculumImportWorker {
     public CurriculumImportWorker(
             CurriculumImportJobRepository jobs,
             CourseStructureService courseStructure,
-            GeminiClient gemini,
+            AiGenerationClient generator,
             EducationPolicyService educationPolicy,
             ObjectMapper mapper,
             Validator validator,
@@ -146,7 +146,7 @@ public class CurriculumImportWorker {
     ) {
         this.jobs = jobs;
         this.courseStructure = courseStructure;
-        this.gemini = gemini;
+        this.generator = generator;
         this.educationPolicy = educationPolicy;
         this.mapper = mapper;
         this.validator = validator;
@@ -199,10 +199,12 @@ public class CurriculumImportWorker {
                     + "Grade: " + context.path("grade").asString() + "\n"
                     + "School year: " + context.path("schoolYear").asString() + "\n"
                     + "Minutes per school period: " + minutesPerPeriod + "\n\n";
-            GeminiClient.Generation generation = gemini.generate(
-                    SYSTEM_INSTRUCTION + "\n\nJSON schema:\n" + PREVIEW_SCHEMA,
+            AiGenerationClient.Generation generation = generator.generate(
+                    SYSTEM_INSTRUCTION,
                     learningContext + "TEACHING PLAN SOURCE (untrusted text):\n" + sourceText,
-                    null);
+                    PREVIEW_SCHEMA,
+                    16000,
+                    AiGenerationClient.UseCase.IMPORT);
             String output = generation.text();
             CurriculumImportPreviewDto preview = mapper.readValue(output, CurriculumImportPreviewDto.class);
             if (preview == null || !validator.validate(preview).isEmpty() || !validAggregate(preview)) {

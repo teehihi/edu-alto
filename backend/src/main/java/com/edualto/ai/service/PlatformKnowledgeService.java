@@ -21,7 +21,7 @@ public class PlatformKnowledgeService {
             new RetrievedPassage("platform:learning", "Học tập và tiến độ", "/login",
                     "Sau khi đăng nhập và có quyền tham gia khóa học, học viên xem bài học, tài liệu, ghi chú, hoàn thành bài và làm quiz/bài tập. Chatbot của khách chưa đăng nhập chỉ trả lời thông tin tổng quan về EduAlto, không truy cập tiến độ, bài học riêng hay dữ liệu tài khoản."),
             new RetrievedPassage("platform:instructor", "Công cụ giảng viên", "/register",
-                    "Giảng viên quản lý khóa học theo chương và bài học; có thể soạn nội dung hoặc nhập bản nháp từ file kế hoạch bài dạy DOC/DOCX/PDF có chữ. Chọn cấp học, môn, lớp hoặc năm đào tạo, chương trình/tài liệu tham khảo nếu có, và năm học; xem nguồn tham chiếu rồi sửa kết quả trước khi thêm vào giáo trình. Bài nhập ở trạng thái nháp. File scan cần OCR trước. Nội dung gửi Gemini có thể được Google sử dụng để cải thiện sản phẩm khi dùng Free Tier.")
+                    "Giảng viên quản lý khóa học theo chương và bài học; có thể soạn nội dung hoặc nhập bản nháp từ file kế hoạch bài dạy DOC/DOCX/PDF có chữ. Chọn cấp học, môn, lớp hoặc năm đào tạo, chương trình/tài liệu tham khảo nếu có, và năm học; xem nguồn tham chiếu rồi sửa kết quả trước khi thêm vào giáo trình. Bài nhập ở trạng thái nháp. File scan cần OCR trước. Văn bản trích xuất được gửi đến nhà cung cấp AI đã cấu hình. Chỉ dùng tài liệu được phép chia sẻ và đã loại dữ liệu cá nhân.")
     );
 
     public List<RetrievedPassage> retrieve(String query) {

@@ -354,8 +354,8 @@ export function QuizAuthoringFields({
                         id="quiz-ai-dialog-description"
                         className="mt-1 text-sm leading-5 text-muted"
                       >
-                        Chọn nguồn học liệu và số câu hỏi. Bạn sẽ xem lại bản nháp trước khi lưu
-                        quiz.
+                        AI sẽ nhận trích đoạn từ nguồn bạn chọn. Hãy loại thông tin cá nhân và chỉ
+                        dùng học liệu được phép chia sẻ. Kiểm tra bản nháp trước khi lưu.
                       </p>
                     </div>
                   </div>

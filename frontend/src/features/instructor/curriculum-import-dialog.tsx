@@ -1001,8 +1001,8 @@ export function CurriculumImportDialog({
               </div>
 
               <p className="text-xs leading-5 text-muted">
-                Hệ thống hỗ trợ chuẩn hóa nội dung trong tài liệu; giảng viên cần kiểm tra lại cấu
-                trúc, nội dung và yêu cầu của mẫu kế hoạch đang áp dụng.
+                Văn bản trích xuất sẽ được gửi đến nhà cung cấp AI. Chỉ chọn tài liệu được phép chia
+                sẻ và đã loại thông tin cá nhân. Kiểm tra lại nội dung và cấu trúc trước khi lưu.
               </p>
             </form>
           ) : null}
