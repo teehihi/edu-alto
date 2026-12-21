@@ -185,6 +185,68 @@ describe("StudentAnalyticsView", () => {
     getAccessToken.mockResolvedValue("test-token");
   });
 
+  const topic: studentAnalyticsClient.StudentTopicInsight = {
+    courseId: "c-1",
+    sectionId: "section-1",
+    courseTitle: "Vật lý",
+    topic: "Động học",
+    correctAnswers: 4,
+    incorrectAnswers: 2,
+    attempts: 2,
+    distinctQuestions: 4,
+    latestCorrectAnswers: 3,
+    activeDays: 2,
+    completedLessons: 2,
+    lessonCount: 3,
+    status: "DEVELOPING",
+    statusLabel: "Đang hình thành",
+    evidenceSummary: "Số liệu tổng hợp",
+  };
+
+  it("shows topic evidence without contacting AI and asks only after a learner action", async () => {
+    vi.spyOn(studentAnalyticsClient, "fetchStudentLearningAnalytics").mockResolvedValue({
+      ...sampleOverview7,
+      topicInsights: [topic],
+    });
+    vi.spyOn(studentAnalyticsClient, "fetchTopicAdviceAvailability").mockResolvedValue({
+      available: true,
+    });
+    const advice = vi
+      .spyOn(studentAnalyticsClient, "requestTopicAdvice")
+      .mockResolvedValue({ advice: "Hãy ôn lại công thức vận tốc.", generated: true });
+    render(<StudentAnalyticsView />);
+    expect(await screen.findByText("Chủ đề 1 · Động học")).toBeVisible();
+    expect(screen.getByText(/Đúng 3\/4 câu ở lần trả lời gần nhất/)).toBeVisible();
+    expect(screen.getByText(/4 lượt đúng · 2 lượt sai/)).toBeVisible();
+    const action = await screen.findByRole("button", { name: "Nhận gợi ý từ AI" });
+    expect(advice).not.toHaveBeenCalled();
+    await userEvent.click(action);
+    expect(await screen.findByText("Hãy ôn lại công thức vận tốc.")).toBeVisible();
+    expect(advice).toHaveBeenCalledWith("test-token", expect.any(AbortSignal));
+    expect(screen.getByText("Đang hình thành")).toBeVisible();
+  });
+
+  it("keeps the insufficient-data state without asking for an AI interpretation", async () => {
+    vi.spyOn(studentAnalyticsClient, "fetchStudentLearningAnalytics").mockResolvedValue({
+      ...sampleOverview7,
+      topicInsights: [
+        {
+          ...topic,
+          status: "INSUFFICIENT_DATA",
+          statusLabel: "Chưa đủ dữ liệu",
+          distinctQuestions: 1,
+          latestCorrectAnswers: 1,
+        },
+      ],
+    });
+    const availability = vi.spyOn(studentAnalyticsClient, "fetchTopicAdviceAvailability");
+    render(<StudentAnalyticsView />);
+    expect(await screen.findByText("Chưa đủ dữ liệu")).toBeVisible();
+    expect(screen.getByText(/Cần trả lời ít nhất 3 câu/)).toBeVisible();
+    expect(availability).not.toHaveBeenCalled();
+    expect(screen.queryByText("Nhận gợi ý từ AI")).not.toBeInTheDocument();
+  });
+
   it("renders KPIs, score trend chart, focus items, switches to 30 days, and expands course details", async () => {
     const user = userEvent.setup();
     const fetchOverviewSpy = vi
