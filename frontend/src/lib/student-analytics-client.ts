@@ -87,6 +87,44 @@ export interface StudentCompletionPrediction {
   priorityActionHref: string;
 }
 
+export interface StudentTopicInsight {
+  courseId: string;
+  courseTitle: string;
+  sectionId: string;
+  topic: string;
+  correctAnswers: number;
+  incorrectAnswers: number;
+  attempts: number;
+  distinctQuestions: number;
+  latestCorrectAnswers: number;
+  activeDays: number;
+  completedLessons: number;
+  lessonCount: number;
+  status: "INSUFFICIENT_DATA" | "STRENGTH" | "WEAKNESS" | "DEVELOPING";
+  statusLabel: string;
+  evidenceSummary: string;
+}
+
+export interface StudentTopicAdvice {
+  advice: string;
+  generated: boolean;
+}
+
+export async function fetchTopicAdviceAvailability(accessToken: string, signal: AbortSignal) {
+  return apiRequest<{ available: boolean }>("/me/learning-analytics/topic-advice/availability", {
+    accessToken,
+    signal,
+  });
+}
+
+export async function requestTopicAdvice(accessToken: string, signal: AbortSignal) {
+  return apiRequest<StudentTopicAdvice>("/me/learning-analytics/topic-advice", {
+    method: "POST",
+    accessToken,
+    signal,
+  });
+}
+
 export interface StudentLearningAnalyticsOverview {
   windowDays: number;
   summary: StudentAnalyticsSummary;
@@ -94,6 +132,7 @@ export interface StudentLearningAnalyticsOverview {
   windowDailyActivity: StudentDailyActivity[];
   scoreTrend: StudentScoreTrendPoint[];
   coursePerformances: StudentCoursePerformanceSummary[];
+  topicInsights?: StudentTopicInsight[];
   focusItems: StudentFocusItem[];
   prediction?: StudentCompletionPrediction | null;
 }

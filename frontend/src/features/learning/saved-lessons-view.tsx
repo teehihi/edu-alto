@@ -162,7 +162,8 @@ function SavedLessonsContent() {
             Chưa có bài học nào được lưu
           </h2>
           <p className="mt-1 text-sm text-[#7c8783]">
-            Lưu bài học để quay lại nhanh khi bạn cần ôn tập.
+            Các bài học đã lưu trước đây sẽ hiển thị tại đây. Bạn có thể dùng ghi chú để đánh dấu
+            mốc video.
           </p>
           <Link
             href="/learning/courses"

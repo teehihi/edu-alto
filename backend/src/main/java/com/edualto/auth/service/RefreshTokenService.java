@@ -112,7 +112,10 @@ public class RefreshTokenService {
                     authSessionRedisService.invalidateToken(tokenHash);
                     return invalidRefreshToken();
                 });
-        if (!token.isUsable()) {
+        if (!token.isUsable(clock.instant())) {
+            // Persist expiry/replay invalidation while holding the row lock. A late request must
+            // not emit a cookie-clearing response that could erase another tab's rotated cookie.
+            token.revoke();
             authSessionRedisService.invalidateToken(tokenHash);
             throw invalidRefreshToken();
         }

@@ -3,7 +3,6 @@
 import { useCallback, useMemo } from "react";
 import { authApi, currentUserApi, profileApi } from "@/lib/auth-client";
 import { useAuthSession } from "@/lib/auth-session";
-import { ApiClientError } from "@/lib/api";
 import type {
   CurrentUser,
   EmailRequest,
@@ -59,19 +58,11 @@ export function useAuth() {
 
   const callWithRefresh = useCallback(
     async <T>(apiCall: (token: string) => Promise<T>): Promise<T> => {
-      let token = await getValidToken();
-      try {
-        return await apiCall(token);
-      } catch (error) {
-        if (!(error instanceof ApiClientError) || error.status !== 401) {
-          throw error;
-        }
-        await session.refreshSession();
-        token = await getValidToken();
-        return await apiCall(token);
-      }
+      // apiRequest owns the single 401 -> refresh -> retry cycle. Keeping another retry here
+      // would rotate the refresh cookie twice when the first refresh is rejected or transient.
+      return apiCall(await getValidToken());
     },
-    [getValidToken, session],
+    [getValidToken],
   );
 
   const getProfile = useCallback(async (): Promise<UserProfile> => {

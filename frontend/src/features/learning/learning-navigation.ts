@@ -1,7 +1,6 @@
 import {
   BarChart3,
   BookOpen,
-  BookmarkCheck,
   Bell,
   CalendarDays,
   ClipboardList,
@@ -81,12 +80,6 @@ export const learningNavigationGroups = [
   {
     title: "LƯU TRỮ & THÀNH TÍCH",
     links: [
-      {
-        label: "Bài học đã lưu",
-        href: "/learning/saved-lessons",
-        view: "savedLessons",
-        icon: BookmarkCheck,
-      },
       {
         label: "Khóa học yêu thích",
         href: "/learning/favorites",

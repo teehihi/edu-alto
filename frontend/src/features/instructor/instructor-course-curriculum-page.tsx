@@ -33,6 +33,7 @@ import { CourseCurriculumSectionsSkeleton, Skeleton } from "@/components/ui/skel
 import { CourseCurriculumSection } from "@/features/course/course-curriculum-section";
 import type { CourseCurriculumSectionData } from "@/features/course/course-curriculum-section";
 import { useAuth } from "@/features/auth/auth-client";
+import { VideoCheckpointEditor } from "@/features/instructor/video-checkpoint-editor";
 import { CurriculumImportDialog } from "@/features/instructor/curriculum-import-dialog";
 import {
   InstructorWorkspaceSidebar,
@@ -303,6 +304,7 @@ export function InstructorCourseCurriculumPage({
   const [structure, setStructure] = useState<CourseStructure | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [checkpointLesson, setCheckpointLesson] = useState<Lesson | null>(null);
   const [curriculumImportOpen, setCurriculumImportOpen] = useState(false);
   const closeCurriculumImport = useCallback(() => setCurriculumImportOpen(false), []);
 
@@ -1847,6 +1849,17 @@ export function InstructorCourseCurriculumPage({
                                               {Math.round(lesson.videoDurationSeconds / 60)} phút
                                             </span>
                                           ) : null}
+                                          {lesson.type === "VIDEO" && (
+                                            <button
+                                              type="button"
+                                              className="focus-ring inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 active:bg-emerald-100"
+                                              onClick={() => setCheckpointLesson(lesson)}
+                                              aria-haspopup="dialog"
+                                            >
+                                              <FileQuestion className="size-4" aria-hidden="true" />
+                                              Câu hỏi video
+                                            </button>
+                                          )}
                                           {lesson.textContent && (
                                             <span className="line-clamp-1">
                                               {lesson.textContent.length} ký tự
@@ -3046,6 +3059,19 @@ export function InstructorCourseCurriculumPage({
             </main>
           </div>
         </div>
+      )}
+
+      {checkpointLesson && (
+        <VideoCheckpointEditor
+          key={checkpointLesson.id}
+          courseId={courseId}
+          lesson={checkpointLesson}
+          onClose={(saved) => {
+            setCheckpointLesson(null);
+            if (saved)
+              setFeedback({ isOpen: true, title: "Đã lưu câu hỏi video", tone: "success" });
+          }}
+        />
       )}
 
       {curriculumImportOpen ? (

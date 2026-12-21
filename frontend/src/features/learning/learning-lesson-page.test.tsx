@@ -31,6 +31,10 @@ vi.mock("@/features/learning/learning-quiz-content", () => ({
 describe("LearningLessonPage video playback", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
+    vi.spyOn(learningClient, "fetchVideoCheckpoints").mockResolvedValue([]);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     getAccessToken.mockResolvedValue("student-token");
     vi.spyOn(learningClient, "fetchLearningLesson").mockResolvedValue({
       id: "lesson-video-1",
@@ -239,7 +243,7 @@ describe("LearningLessonPage video playback", () => {
     });
   });
 
-  it("still renders the lesson if fetching saved lessons fails", async () => {
+  it("keeps legacy saved lessons out of the learning page", async () => {
     vi.spyOn(learningClient, "fetchSavedLessons").mockRejectedValue(new Error("500"));
 
     render(<LearningLessonPage lessonId="lesson-video-1" />);
@@ -247,5 +251,156 @@ describe("LearningLessonPage video playback", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Giới thiệu bài học video" }),
     ).toBeInTheDocument();
+    expect(learningClient.fetchSavedLessons).not.toHaveBeenCalled();
+    expect(screen.queryByText("Lưu bài học")).not.toBeInTheDocument();
+  });
+
+  it("saves a personal timestamp note without changing lesson completion", async () => {
+    const user = userEvent.setup();
+    const createNote = vi.spyOn(learningClient, "createLearningNote").mockResolvedValue({
+      id: "note-1",
+      title: "Ôn lại",
+      content: "Điểm quan trọng",
+      lessonId: "lesson-video-1",
+      videoSecond: 3,
+      createdAt: "2026-12-20T00:00:00Z",
+      updatedAt: "2026-12-20T00:00:00Z",
+    });
+
+    render(<LearningLessonPage lessonId="lesson-video-1" />);
+    const player = (await screen.findByLabelText(
+      "Video bài học: Giới thiệu bài học video",
+    )) as HTMLVideoElement;
+    fireEvent.play(player);
+    player.currentTime = 3;
+    fireEvent.timeUpdate(player);
+    await user.click(screen.getByRole("button", { name: "Thêm ghi chú" }));
+    player.currentTime = 4;
+    await user.type(screen.getByLabelText("Tiêu đề"), "Ôn lại");
+    await user.type(screen.getByLabelText("Nội dung"), "Điểm quan trọng");
+    await user.click(screen.getByRole("button", { name: "Lưu ghi chú" }));
+
+    await waitFor(() => {
+      expect(createNote).toHaveBeenCalledWith("student-token", {
+        title: "Ôn lại",
+        content: "Điểm quan trọng",
+        lessonId: "lesson-video-1",
+        videoSecond: 3,
+      });
+    });
+    expect(screen.getByText(/Đã lưu ghi chú tại 0:03/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Đánh dấu hoàn thành" })).toBeInTheDocument();
+  });
+  it("pauses on a hidden document and rejects forward seeks without suppressing rewind", async () => {
+    render(<LearningLessonPage lessonId="lesson-video-1" />);
+    const player = (await screen.findByLabelText(/Video bài học/)) as HTMLVideoElement;
+    fireEvent.loadedMetadata(player);
+    fireEvent.play(player);
+    player.currentTime = 3;
+    fireEvent.timeUpdate(player);
+    player.currentTime = 50;
+    fireEvent.seeking(player);
+    expect(player.currentTime).toBe(3);
+    expect(screen.getByText(/Bạn có thể tua lại đến 0:03/)).toBeVisible();
+    player.currentTime = 1;
+    fireEvent.seeking(player);
+    expect(player.currentTime).toBe(1);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(player.pause).toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(player.play).not.toHaveBeenCalled();
+    visibility.mockRestore();
+  });
+
+  it("checks the answer on the server, keeps an incorrect prompt open, then resumes", async () => {
+    const question = {
+      id: "cp",
+      atSecond: 2,
+      prompt: "Hãy chọn số chẵn",
+      options: ["3", "4"],
+      answered: false,
+      answeredCorrect: false,
+    };
+    vi.mocked(learningClient.fetchVideoCheckpoints).mockResolvedValue([question]);
+    const submit = vi
+      .spyOn(learningClient, "answerVideoCheckpoint")
+      .mockResolvedValueOnce({ ...question, answered: true })
+      .mockResolvedValueOnce({ ...question, answered: true, answeredCorrect: true });
+    render(<LearningLessonPage lessonId="lesson-video-1" />);
+    const player = (await screen.findByLabelText(/Video bài học/)) as HTMLVideoElement;
+    await screen.findByText(/Câu hỏi tiếp theo/);
+    fireEvent.play(player);
+    player.currentTime = 2.1;
+    fireEvent.timeUpdate(player);
+    expect(player.pause).toHaveBeenCalled();
+    expect(player.currentTime).toBe(2);
+    await userEvent.click(screen.getByRole("radio", { name: "3" }));
+    await userEvent.click(screen.getByRole("button", { name: "Trả lời và tiếp tục" }));
+    expect(await screen.findByText(/Chưa đúng/)).toBeVisible();
+    expect(player.play).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("radio", { name: "4" }));
+    await userEvent.click(screen.getByRole("button", { name: "Trả lời và tiếp tục" }));
+    expect(submit).toHaveBeenLastCalledWith(
+      "student-token",
+      "lesson-video-1",
+      "cp",
+      1,
+      expect.any(AbortSignal),
+    );
+    expect(player.play).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("plays while checkpoints load, catches up and stays paused after an answer in a hidden tab", async () => {
+    const question = {
+      id: "cp-late",
+      atSecond: 2,
+      prompt: "Chọn số chẵn",
+      options: ["3", "4"],
+      answered: false,
+      answeredCorrect: false,
+    };
+    let resolveQuestions!: (rows: (typeof question)[]) => void;
+    vi.mocked(learningClient.fetchVideoCheckpoints).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveQuestions = resolve;
+      }),
+    );
+    vi.spyOn(learningClient, "answerVideoCheckpoint").mockResolvedValue({
+      ...question,
+      answered: true,
+      answeredCorrect: true,
+    });
+    render(<LearningLessonPage lessonId="lesson-video-1" />);
+    const video = (await screen.findByLabelText(/Video bài học/)) as HTMLVideoElement;
+    fireEvent.loadedMetadata(video);
+    fireEvent.play(video);
+    video.currentTime = 3;
+    fireEvent.timeUpdate(video);
+    expect(video.pause).not.toHaveBeenCalled();
+    resolveQuestions([question]);
+    const option = await screen.findByRole("radio", { name: "4" });
+    expect(video.currentTime).toBe(2);
+    expect(video.pause).toHaveBeenCalled();
+    await userEvent.click(option);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "Trả lời và tiếp tục" }));
+      expect(await screen.findByText(/Câu trả lời đã được lưu/)).toBeVisible();
+      expect(video.play).not.toHaveBeenCalled();
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
+  it("keeps the video usable during a checkpoint outage and lets the learner retry", async () => {
+    vi.mocked(learningClient.fetchVideoCheckpoints).mockRejectedValueOnce(new Error("offline"));
+    render(<LearningLessonPage lessonId="lesson-video-1" />);
+    expect(await screen.findByLabelText(/Video bài học/)).toBeVisible();
+    await userEvent.click(await screen.findByRole("button", { name: "Tải lại câu hỏi" }));
+    await waitFor(() => expect(learningClient.fetchVideoCheckpoints).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/Chưa kết nối được với phần câu hỏi/)).not.toBeInTheDocument();
   });
 });

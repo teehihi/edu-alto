@@ -66,7 +66,7 @@ function LearningPortalContent({ view }: { view: PortalView }) {
     enabled: !isLoading && Boolean(user) && isDataView,
     queryFn: async () => {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       try {
         const page = await fetchMyEnrollments(token);
         return page.data ?? [];
@@ -88,7 +88,7 @@ function LearningPortalContent({ view }: { view: PortalView }) {
     enabled: !isLoading && Boolean(user) && isDataView,
     queryFn: async () => {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       try {
         return await fetchBatchCourseProgress(token);
       } catch (fetchErr) {
@@ -128,8 +128,9 @@ function LearningPortalContent({ view }: { view: PortalView }) {
   }, [progressSummaryQuery.data]);
 
   const loading =
-    isDataView &&
-    (isLoading || !user || enrollmentsQuery.isLoading || progressSummaryQuery.isLoading);
+    isLoading ||
+    !user ||
+    (isDataView && (enrollmentsQuery.isLoading || progressSummaryQuery.isLoading));
   const queryError = enrollmentsQuery.error ?? progressSummaryQuery.error;
   const errorMessage =
     isDataView && queryError
@@ -147,6 +148,7 @@ function LearningPortalContent({ view }: { view: PortalView }) {
 
   return (
     <PortalShell
+      key={user?.id}
       view={view}
       isInstructor={isInstructor}
       instructorCoursesCount={instructorCourses.length}

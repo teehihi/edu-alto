@@ -9,6 +9,7 @@ public record StudentLearningAnalyticsOverviewResponse(
         List<StudentDailyActivityDto> windowDailyActivity,
         List<StudentScoreTrendPointDto> scoreTrend,
         List<StudentCoursePerformanceSummaryDto> coursePerformances,
+        List<StudentTopicInsightDto> topicInsights,
         List<StudentFocusItemDto> focusItems,
         StudentCompletionPredictionDto prediction
 ) {

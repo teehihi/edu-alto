@@ -1,21 +1,24 @@
 # Gemini AI setup
 
+See [provider selection and rollout](model-api.md) for Meta Model API, app-wide limits, optional topic advice, release checks and rollback.
+
 ## Required local environment
 
 Add these entries to the existing root `.env`:
 
 ```dotenv
 AI_ENABLED=true
-GEMINI_API_KEY=your-ai-studio-api-key
+AI_PROVIDER=gemini
+GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.8-flash
 GEMINI_FALLBACK_MODELS=gemini-3.1-flash-lite
 ```
 
-Create the key in [Google AI Studio](https://aistudio.google.com/api-keys). Use a Gemini API project; a Gemini Apps Google AI Plus/Pro Student subscription does not automatically change API billing/quota. Select stable models available to that project's tier and set their exact IDs. When the primary model returns HTTP 429, the backend tries the configured fallback models in order. Set `GEMINI_FALLBACK_MODELS=none` to disable fallback or provide a comma-separated list. Quotas remain project-specific and model-specific, so failover only helps while a fallback model has capacity. The key is never required in Vercel or any `NEXT_PUBLIC_*` variable.
+Create the key in [Google AI Studio](https://aistudio.google.com/api-keys). Use a Gemini API project. A Gemini Apps Google AI Plus/Pro Student subscription does not automatically change API billing/quota. Select stable models available to that project's tier and set their exact IDs. When the primary model returns HTTP 429, the backend tries the configured fallback models in order. Set `GEMINI_FALLBACK_MODELS=none` to disable fallback or provide a comma-separated list. Quotas remain project-specific and model-specific, so failover only helps while a fallback model has capacity. The key is never required in Vercel or any `NEXT_PUBLIC_*` variable.
 
 ## GitHub Actions / Lightsail
 
-Create repository Actions **secret `GEMINI_API_KEY`** with the API key as its value. The existing workflow combines it with `LIGHTSAIL_ENV_FILE`, writes `AI_ENABLED=true`, `GEMINI_API_KEY`, `GEMINI_MODEL` and `GEMINI_FALLBACK_MODELS` into the protected Lightsail env file, and recreates the backend through Compose. Optional repository Actions variables `GEMINI_MODEL` and `GEMINI_FALLBACK_MODELS` override the primary and fallback models; defaults are `gemini-3.8-flash` and `gemini-3.1-flash-lite`. Never enter an API key in a GitHub variable or commit it.
+Create repository Actions **secret `GEMINI_API_KEY`** with the API key as its value. The existing workflow combines it with `LIGHTSAIL_ENV_FILE`, writes `AI_ENABLED=true`, `GEMINI_API_KEY`, `GEMINI_MODEL` and `GEMINI_FALLBACK_MODELS` into the protected Lightsail env file, and recreates the backend through Compose. Optional repository Actions variables `GEMINI_MODEL` and `GEMINI_FALLBACK_MODELS` override the primary and fallback models. Defaults are `gemini-3.8-flash` and `gemini-3.1-flash-lite`. Never enter an API key in a GitHub variable or commit it.
 
 `LIGHTSAIL_ENV_FILE` remains the required existing secret for DB/JWT/CORS configuration. Other AI limit variables can be appended there. If `GEMINI_API_KEY` is not configured separately, the workflow preserves its original env file, allowing an administrator to include the three entries there instead. `AI_ENABLED=false` disables provider calls; to disable an integration enabled by the separate key secret, remove that secret or use an empty secret value.
 
@@ -24,14 +27,15 @@ Create repository Actions **secret `GEMINI_API_KEY`** with the API key as its va
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite` | Comma-separated fallback model IDs, tried in order only after HTTP 429 |
-| `AI_REQUEST_TIMEOUT_SECONDS` | `90` | Gemini request deadline |
-| `AI_REQUESTS_PER_MINUTE` | `6` | Shared application request budget per backend process; allows the primary model's 5-RPM quota response to trigger fallback |
+| `AI_MAX_RETRIES` | `2` | Shared retry allowance per request, including schema fallback and model switches (0–3) |
+| `AI_REQUEST_TIMEOUT_SECONDS` | `90` | Deadline per provider attempt |
+| `AI_REQUESTS_PER_MINUTE` | `6` | Shared provider call budget per backend process |
 | `AI_DAILY_REQUEST_LIMIT` | `40` | Shared provider budget per UTC day per process |
 | `AI_MAX_CONTEXT_CHARS` | `18000` | Retrieved chatbot and quiz-generation source text cap |
 | `AI_MAX_IMPORT_CHARS` | `40000` | Extracted import source text cap |
 | `AI_MAX_IMPORT_PAGES` | `60` | PDF page cap |
 
-One Gemini request runs at a time. Budgets are conservative application limits, not Google's account-specific quota; inspect actual quota in AI Studio. Counters reset on backend restart and do not synchronize multiple replicas. A 429 tries configured fallback models in order; a 503 is retried up to three times on the same model. Each provider attempt may consume quota. The public chat endpoint also limits each visitor IP/user to eight requests per minute. A reverse proxy must use trusted real-IP configuration if distinct client IP throttling is required.
+Only one provider request can run at a time. Counters reset on backend restart and do not synchronize across replicas. Check actual quota in AI Studio. HTTP 429 may advance to the next configured Gemini model. Transient 502, 503 and 504 responses stay on the same model. Every outbound attempt counts toward the application budget and can consume quota. The public chat endpoint also limits each visitor IP or user to eight requests per minute. Configure trusted real-IP forwarding when using a reverse proxy.
 
 ## Import behavior and limits
 

@@ -46,7 +46,7 @@ public class AuthSessionRedisService {
             redisTemplate.expire(userTokensKey, ttl);
             log.debug("Đã lưu phiên đăng nhập Redis cho user [{}] (TTL: {}s)", userId, ttl.getSeconds());
         } catch (Exception e) {
-            log.warn("Lưu phiên đăng nhập Redis thất bại: {}", e.getMessage());
+            log.warn("Lưu phiên đăng nhập Redis thất bại: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -58,7 +58,7 @@ public class AuthSessionRedisService {
             }
             return Optional.empty();
         } catch (Exception e) {
-            log.warn("Đọc phiên token Redis thất bại cho tokenHash: {}", e.getMessage());
+            log.warn("Đọc phiên token Redis thất bại: {}", e.getClass().getSimpleName());
             return Optional.empty();
         }
     }
@@ -68,7 +68,7 @@ public class AuthSessionRedisService {
             Boolean exists = redisTemplate.hasKey(TOKEN_PREFIX + tokenHash);
             return Boolean.TRUE.equals(exists);
         } catch (Exception e) {
-            log.warn("Kiểm tra token Redis thất bại: {}", e.getMessage());
+            log.warn("Kiểm tra token Redis thất bại: {}", e.getClass().getSimpleName());
             return false;
         }
     }
@@ -78,7 +78,7 @@ public class AuthSessionRedisService {
             Object obj = redisTemplate.opsForValue().get(KEY_PREFIX + userId);
             return obj instanceof UserSessionDto dto ? dto : null;
         } catch (Exception e) {
-            log.warn("Đọc phiên đăng nhập Redis thất bại cho user [{}]: {}", userId, e.getMessage());
+            log.warn("Đọc phiên đăng nhập Redis thất bại cho user [{}]: {}", userId, e.getClass().getSimpleName());
             return null;
         }
     }
@@ -91,7 +91,7 @@ public class AuthSessionRedisService {
             }
             redisTemplate.delete(TOKEN_PREFIX + tokenHash);
         } catch (Exception e) {
-            log.warn("Xóa phiên token Redis thất bại: {}", e.getMessage());
+            log.warn("Xóa phiên token Redis thất bại: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -110,7 +110,7 @@ public class AuthSessionRedisService {
             redisTemplate.delete(KEY_PREFIX + userId);
             log.debug("Đã thu hồi phiên đăng nhập Redis cho user [{}]", userId);
         } catch (Exception e) {
-            log.warn("Thu hồi phiên đăng nhập Redis thất bại: {}", e.getMessage());
+            log.warn("Thu hồi phiên đăng nhập Redis thất bại: {}", e.getClass().getSimpleName());
         }
     }
 }

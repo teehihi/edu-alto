@@ -1,6 +1,5 @@
 package com.edualto.ai.service;
 
-import com.edualto.ai.config.AiProperties;
 import com.edualto.ai.domain.CurriculumImportJob;
 import com.edualto.ai.dto.CurriculumApplyRequest;
 import com.edualto.ai.dto.CurriculumApplyResponse;
@@ -8,6 +7,7 @@ import com.edualto.ai.dto.CurriculumChapterDto;
 import com.edualto.ai.dto.CurriculumImportJobResponse;
 import com.edualto.ai.dto.CurriculumImportPreviewDto;
 import com.edualto.ai.dto.CurriculumLessonDto;
+import com.edualto.ai.infrastructure.AiGenerationClient;
 import com.edualto.ai.infrastructure.DocumentTextExtractor;
 import com.edualto.ai.repository.CurriculumImportJobRepository;
 import com.edualto.common.exception.BusinessException;
@@ -43,7 +43,7 @@ public class CurriculumImportService {
     private final UserRepository users;
     private final DocumentTextExtractor extractor;
     private final CurriculumImportWorker worker;
-    private final AiProperties properties;
+    private final AiGenerationClient generator;
     private final ObjectMapper mapper;
     private final Validator validator;
     private final TransactionTemplate transactions;
@@ -55,7 +55,7 @@ public class CurriculumImportService {
             UserRepository users,
             DocumentTextExtractor extractor,
             CurriculumImportWorker worker,
-            AiProperties properties,
+            AiGenerationClient generator,
             ObjectMapper mapper,
             Validator validator,
             PlatformTransactionManager transactionManager,
@@ -66,7 +66,7 @@ public class CurriculumImportService {
         this.users = users;
         this.extractor = extractor;
         this.worker = worker;
-        this.properties = properties;
+        this.generator = generator;
         this.mapper = mapper;
         this.validator = validator;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -84,7 +84,7 @@ public class CurriculumImportService {
             String schoolYear
     ) {
         checkAccess(instructorId, courseId);
-        if (!properties.enabled() || properties.apiKey() == null || properties.apiKey().isBlank()) {
+        if (!generator.isAvailable()) {
             throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "AI_NOT_CONFIGURED",
                     "Tính năng nhập bằng AI chưa được cấu hình. Hãy liên hệ quản trị viên");
         }

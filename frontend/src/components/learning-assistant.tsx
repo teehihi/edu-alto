@@ -324,7 +324,7 @@ export function LearningAssistant() {
       const accessToken = isAuthenticated ? await getAccessToken() : null;
       if (requestRef.current !== controller || controller.signal.aborted) return;
       if (isAuthenticated && !accessToken) {
-        setError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để trò chuyện với Alto.");
+        setError("Chưa thể xác thực phiên trò chuyện. Vui lòng thử lại khi kết nối ổn định.");
         return;
       }
       const response = await assistantApi.chat(request, accessToken, controller.signal);
@@ -490,8 +490,8 @@ export function LearningAssistant() {
             </div>
 
             <p className="ml-10 text-[11px] leading-4 text-[#667085]">
-              Câu hỏi và ngữ cảnh khóa học được gửi tới Gemini. Bản thử nghiệm dùng hạn mức miễn
-              phí; hãy tránh gửi thông tin cá nhân hoặc dữ liệu nhạy cảm.
+              Nhà cung cấp AI có thể nhận câu hỏi, các tin nhắn gần nhất và trích đoạn học liệu liên
+              quan. Hãy tránh nhập thông tin cá nhân hoặc dữ liệu nhạy cảm.
             </p>
 
             {!isAuthenticated && !isAuthLoading && (

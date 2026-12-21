@@ -32,12 +32,12 @@ AUTH_COOKIE_SAME_SITE=None
 
 Add production values for any enabled integrations, such as Cloudflare R2, SMTP, or payment providers. The RDS endpoint must be reachable from the Lightsail instance through the configured VPC peering and RDS security group rules.
 
-For Gemini import/chatbot, add repository secret `GEMINI_API_KEY`. The workflow inserts the backend AI settings into the production env file automatically. An optional repository variable `GEMINI_MODEL` selects another available stable model. See [Gemini AI setup](gemini-ai.md) for local env entries and Free Tier limits.
+For backend AI, see [provider selection and rollout](model-api.md). Meta uses `AI_PROVIDER=meta` and `META_API_KEY` inside `LIGHTSAIL_ENV_FILE`. A standalone Meta secret is not forwarded by this workflow. The optional standalone `GEMINI_API_KEY` secret forces `AI_ENABLED=true` and supplies the [Gemini settings](gemini-ai.md) without changing the provider.
 
 ## Deploy behavior
 
 - Push to `main`: run CI, then deploy only if both CI jobs succeed.
-- Push to another branch or open a pull request: CI only; the Lightsail runner does not run pull request code.
+- Pull requests targeting `main` run CI only. A plain push to another branch does not trigger this workflow. The Lightsail runner does not run pull request code.
 - Deploys are serialized so a new push will not interrupt a deployment already running.
 - The API listens on port `8080` inside Docker and is published only at host loopback `127.0.0.1:8080` for the existing Caddy service.
 - Set the Vercel environment variable `NEXT_PUBLIC_API_BASE_URL` to `https://<backend-domain>/api/v1` and set `CORS_ALLOWED_ORIGINS` to the exact production frontend origin.

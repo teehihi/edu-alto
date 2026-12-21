@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -157,6 +158,14 @@ class StudentLearningAnalyticsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.windowDays").value(7))
                 .andExpect(jsonPath("$.data.currentWeekActivity", hasSize(7)))
                 .andExpect(jsonPath("$.data.windowDailyActivity", hasSize(7)))
+                .andExpect(jsonPath("$.data.topicInsights", hasSize(1)))
+                .andExpect(jsonPath("$.data.topicInsights[0].incorrectAnswers").value(0))
+                .andExpect(jsonPath("$.data.topicInsights[0].distinctQuestions").value(0))
+                .andExpect(jsonPath("$.data.topicInsights[0].attempts").value(3))
+                .andExpect(jsonPath("$.data.topicInsights[0].completedLessons").value(1))
+                .andExpect(jsonPath("$.data.topicInsights[0].lessonCount").value(3))
+                .andExpect(jsonPath("$.data.topicInsights[0].activeDays").value(2))
+                .andExpect(jsonPath("$.data.topicInsights[0].status").value("INSUFFICIENT_DATA"))
                 .andExpect(jsonPath("$.data.summary.activeCourseCount").value(1))
                 .andExpect(jsonPath("$.data.summary.totalLessons").value(3))
                 .andExpect(jsonPath("$.data.summary.completedLessons").value(1))
@@ -168,6 +177,17 @@ class StudentLearningAnalyticsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.summary.averageAssignmentScoreOutOf10").value(8.0))
                 .andExpect(jsonPath("$.data.focusItems[*].type", hasItem("FAILED_QUIZ")))
                 .andExpect(jsonPath("$.data.focusItems[*].type", hasItem("OVERDUE_ASSIGNMENT")));
+
+        mockMvc.perform(post("/api/v1/me/learning-analytics/topic-advice"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/me/learning-analytics/topic-advice")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.generated").value(false));
+        mockMvc.perform(get("/api/v1/me/learning-analytics/topic-advice/availability")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.available").value(false));
 
         // 2. Overview for 30 days
         mockMvc.perform(get("/api/v1/me/learning-analytics")
@@ -192,6 +212,7 @@ class StudentLearningAnalyticsIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/v1/me/learning-analytics")
                         .header("Authorization", "Bearer " + studentBToken))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.topicInsights", hasSize(0)))
                 .andExpect(jsonPath("$.data.summary.activeCourseCount").value(0))
                 .andExpect(jsonPath("$.data.summary.currentStreakDays").value(0))
                 .andExpect(jsonPath("$.data.summary.averageQuizScoreOutOf10").value(nullValue()));

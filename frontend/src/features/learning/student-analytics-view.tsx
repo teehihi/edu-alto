@@ -19,6 +19,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApiClientError } from "@/lib/api";
 import { useAuthSession } from "@/lib/auth-session";
 import { cn } from "@/lib/cn";
+import { StudentTopicInsights } from "./student-topic-insights";
 import {
   fetchStudentCourseAnalytics,
   fetchStudentLearningAnalytics,
@@ -552,6 +553,10 @@ export function StudentAnalyticsView({
           )}
         </section>
       </div>
+
+      {overview.topicInsights?.length ? (
+        <StudentTopicInsights topics={overview.topicInsights} />
+      ) : null}
 
       {/* Actionable Focus Items ("Cần ôn tập ngay") */}
       <section className="portal-card">

@@ -56,8 +56,8 @@ public class RefreshToken {
         createdAt = Instant.now();
     }
 
-    public boolean isUsable() {
-        return revokedAt == null && Instant.now().isBefore(expiresAt);
+    public boolean isUsable(Instant now) {
+        return revokedAt == null && now.isBefore(expiresAt);
     }
 
     public void revoke() {

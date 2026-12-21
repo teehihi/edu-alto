@@ -46,6 +46,22 @@ public class StudentLearningAnalyticsRepository {
     ) {
     }
 
+    public record TopicEvidenceRow(
+            UUID courseId,
+            String courseTitle,
+            UUID sectionId,
+            String topic,
+            long correctAnswers,
+            long incorrectAnswers,
+            int attempts,
+            long distinctQuestions,
+            long latestCorrectAnswers,
+            long activeDays,
+            long completedLessons,
+            long lessonCount
+    ) {
+    }
+
     public record AssignmentStatusRow(
             UUID assignmentId,
             String title,
@@ -334,6 +350,52 @@ public class StudentLearningAnalyticsRepository {
             ORDER BY COALESCE(a.due_at, a.created_at) ASC, a.title ASC
             """;
 
+    private static final String TOPIC_EVIDENCE_SQL = """
+            WITH enrolled_lessons AS (
+                SELECT e.id AS enrollment_id, c.id AS course_id, c.title AS course_title,
+                       s.id AS section_id, s.title AS topic, s.position AS section_position,
+                       l.id AS lesson_id, q.id AS quiz_id
+                FROM enrollments e
+                JOIN courses c ON c.id = e.course_id AND c.status = 'PUBLISHED'
+                JOIN sections s ON s.course_id = c.id
+                JOIN lessons l ON l.section_id = s.id AND l.status = 'PUBLISHED'
+                              AND l.lesson_type IN ('TEXT', 'VIDEO', 'QUIZ')
+                LEFT JOIN quizzes q ON q.lesson_id = l.id AND l.lesson_type = 'QUIZ'
+                WHERE e.student_id = ? AND e.status = 'ACTIVE'
+            ),
+            answer_facts AS (
+                SELECT el.lesson_id, qa.id AS attempt_id, a.question_id, a.is_correct,
+                       ROW_NUMBER() OVER (PARTITION BY a.question_id ORDER BY qa.submitted_at DESC, qa.id DESC) AS recency
+                FROM enrolled_lessons el
+                JOIN quiz_attempts qa ON qa.quiz_id = el.quiz_id AND qa.student_id = ?
+                LEFT JOIN quiz_attempt_answers a ON a.attempt_id = qa.id
+            ),
+            activity AS (
+                SELECT el.section_id,
+                       COUNT(DISTINCT (la.occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) AS active_days
+                FROM enrolled_lessons el
+                JOIN learning_activities la ON la.lesson_id = el.lesson_id AND la.course_id = el.course_id
+                WHERE la.student_id = ? AND la.occurred_at <= current_timestamp
+                GROUP BY el.section_id
+            )
+            SELECT el.course_id, el.course_title, el.section_id, el.topic,
+                   COUNT(*) FILTER (WHERE af.is_correct) AS correct_answers,
+                   COUNT(*) FILTER (WHERE af.is_correct IS FALSE) AS incorrect_answers,
+                   COUNT(DISTINCT af.attempt_id) AS attempts,
+                   COUNT(DISTINCT af.question_id) AS distinct_questions,
+                   COUNT(*) FILTER (WHERE af.recency = 1 AND af.is_correct) AS latest_correct,
+                   COUNT(DISTINCT lp.lesson_id) AS completed_lessons,
+                   COUNT(DISTINCT el.lesson_id) AS lesson_count,
+                   COALESCE(MAX(activity.active_days), 0) AS active_days
+            FROM enrolled_lessons el
+            LEFT JOIN learning_progress lp ON lp.enrollment_id = el.enrollment_id
+                                          AND lp.lesson_id = el.lesson_id AND lp.completed_at IS NOT NULL
+            LEFT JOIN answer_facts af ON af.lesson_id = el.lesson_id
+            LEFT JOIN activity ON activity.section_id = el.section_id
+            GROUP BY el.course_id, el.course_title, el.section_id, el.topic, el.section_position
+            ORDER BY el.course_title, el.course_id, el.section_position, el.section_id
+            """;
+
     private static final String COURSE_ACCESS_CHECK_SQL = """
             SELECT c.id AS course_id,
                    c.title AS course_title,
@@ -433,6 +495,29 @@ public class StudentLearningAnalyticsRepository {
                         toInstant(rs.getTimestamp("last_attempt_at"))
                 ),
                 params
+        );
+    }
+
+    public List<TopicEvidenceRow> findTopicEvidence(UUID studentId) {
+        return jdbcTemplate.query(
+                TOPIC_EVIDENCE_SQL,
+                (rs, rowNum) -> new TopicEvidenceRow(
+                        rs.getObject("course_id", UUID.class),
+                        rs.getString("course_title"),
+                        rs.getObject("section_id", UUID.class),
+                        rs.getString("topic"),
+                        rs.getLong("correct_answers"),
+                        rs.getLong("incorrect_answers"),
+                        rs.getInt("attempts"),
+                        rs.getLong("distinct_questions"),
+                        rs.getLong("latest_correct"),
+                        rs.getLong("active_days"),
+                        rs.getLong("completed_lessons"),
+                        rs.getLong("lesson_count")
+                ),
+                studentId,
+                studentId,
+                studentId
         );
     }
 

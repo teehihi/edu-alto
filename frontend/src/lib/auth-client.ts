@@ -39,10 +39,19 @@ export const authApi = {
       body,
     }),
 
-  refresh: () =>
-    apiRequest<AuthTokenResponse>("/auth/refresh", {
-      method: "POST",
-    }),
+  refresh: async () => {
+    // A stalled fetch must release the shared refresh promise and the browser's tab lock.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      return await apiRequest<AuthTokenResponse>("/auth/refresh", {
+        method: "POST",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  },
 
   logout: () =>
     apiRequest<AuthMessageResponse>("/auth/logout", {

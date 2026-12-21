@@ -5,7 +5,7 @@ import com.edualto.ai.dto.AiChatRequest;
 import com.edualto.ai.dto.AiChatResponse;
 import com.edualto.ai.dto.AiChatResponse.Source;
 import com.edualto.ai.dto.RetrievedPassage;
-import com.edualto.ai.infrastructure.GeminiClient;
+import com.edualto.ai.infrastructure.AiGenerationClient;
 import com.edualto.common.exception.BusinessException;
 import com.edualto.course.service.CourseKnowledgeService;
 import java.text.Normalizer;
@@ -57,16 +57,16 @@ public class AiChatService {
             "edualto ho tro hoc tap nhu the nao", "edu alto ho tro hoc tap nhu the nao"
     );
     private final AiProperties properties;
-    private final GeminiClient gemini;
+    private final AiGenerationClient generator;
     private final CourseKnowledgeService knowledge;
     private final PlatformKnowledgeService platform;
     private final EducationPolicyService policy;
     private final ObjectMapper mapper;
 
-    public AiChatService(AiProperties properties, GeminiClient gemini, CourseKnowledgeService knowledge,
+    public AiChatService(AiProperties properties, AiGenerationClient generator, CourseKnowledgeService knowledge,
             PlatformKnowledgeService platform, EducationPolicyService policy, ObjectMapper mapper) {
         this.properties = properties;
-        this.gemini = gemini;
+        this.generator = generator;
         this.knowledge = knowledge;
         this.platform = platform;
         this.policy = policy;
@@ -93,24 +93,34 @@ public class AiChatService {
         for (RetrievedPassage source : candidates) {
             if (remaining < 200 || selected.size() >= 10) break;
             String text = source.text().substring(0, Math.min(source.text().length(), Math.min(remaining, 5000)));
-            selected.put(source.id(), new RetrievedPassage(source.id(), source.title(), source.url(), text));
+            selected.put("s" + (selected.size() + 1),
+                    new RetrievedPassage(source.id(), source.title(), source.url(), text));
             remaining -= text.length();
         }
-        if (userId == null && !gemini.isAvailable()) {
+        if (userId == null && !generator.isAvailable()) {
             RetrievedPassage fact = platform.retrieve(request.message()).getFirst();
             return new AiChatResponse(fact.text(), List.of(toSource(fact)), "public-knowledge");
         }
+        // Keep database IDs and URLs on the server. The model only sees request-local aliases.
+        var sourcesForModel = selected.entrySet().stream()
+                .map(entry -> Map.of("id", entry.getKey(), "title", entry.getValue().title(),
+                        "text", entry.getValue().text()))
+                .toList();
+        var history = request.history() == null ? List.of()
+                : request.history().subList(Math.max(0, request.history().size() - 4), request.history().size());
         String prompt = mapper.writeValueAsString(Map.of("mode", userId == null ? "visitor" : "authenticated",
-                "question", request.message(), "history", request.history() == null ? List.of() : request.history(),
-                "sources", selected.values()));
-        GeminiClient.Generation generation = gemini.generate(SYSTEM, prompt, SCHEMA, 768);
+                "question", request.message(), "history", history, "sources", sourcesForModel));
+        AiGenerationClient.Generation generation = generator.generate(SYSTEM, prompt, SCHEMA, 768);
         JsonNode output = mapper.readTree(generation.text());
         String answer = output.path("answer").asString("").strip();
-        if (answer.isEmpty() || answer.length() > 8000 || !output.path("sourceIds").isArray()) {
+        if (!output.isObject() || output.size() != 2 || !output.path("answer").isString()
+                || answer.isEmpty() || answer.length() > 8000
+                || !output.path("sourceIds").isArray() || output.path("sourceIds").size() > 10) {
             throw new BusinessException(HttpStatus.BAD_GATEWAY, "AI_INVALID_RESPONSE", "Alto chưa tạo được phản hồi hợp lệ. Vui lòng thử lại.");
         }
         List<Source> sources = new ArrayList<>();
         for (JsonNode id : output.path("sourceIds")) {
+            if (!id.isString()) continue;
             RetrievedPassage found = selected.get(id.asString());
             if (found != null && sources.stream().noneMatch(source -> source.id().equals(found.id()))) sources.add(toSource(found));
         }

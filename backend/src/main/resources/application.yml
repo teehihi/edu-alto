@@ -62,9 +62,18 @@ edualto:
     password: ${EDUALTO_ADMIN_PASSWORD:}
   ai:
     enabled: ${AI_ENABLED:false}
+    provider: ${AI_PROVIDER:gemini}
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.8-flash}
     fallback-models: ${GEMINI_FALLBACK_MODELS:gemini-3.1-flash-lite}
+    meta-api-key: ${META_API_KEY:}
+    meta-base-url: ${META_BASE_URL:https://api.meta.ai/v1}
+    meta-chat-model: ${META_CHAT_MODEL:muse-ember-1.1}
+    meta-quiz-model: ${META_QUIZ_MODEL:muse-spark-1.3}
+    meta-import-model: ${META_IMPORT_MODEL:muse-spark-1.3}
+    insights-enabled: ${AI_INSIGHTS_ENABLED:false}
+    meta-insights-model: ${META_INSIGHTS_MODEL:muse-ember-1.1}
+    max-retries: ${AI_MAX_RETRIES:2}
     request-timeout-seconds: ${AI_REQUEST_TIMEOUT_SECONDS:90}
     max-context-chars: ${AI_MAX_CONTEXT_CHARS:18000}
     max-import-chars: ${AI_MAX_IMPORT_CHARS:40000}

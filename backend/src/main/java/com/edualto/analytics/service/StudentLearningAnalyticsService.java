@@ -10,12 +10,14 @@ import com.edualto.analytics.dto.StudentDailyActivityDto;
 import com.edualto.analytics.dto.StudentFocusItemDto;
 import com.edualto.analytics.dto.StudentLearningAnalyticsOverviewResponse;
 import com.edualto.analytics.dto.StudentScoreTrendPointDto;
+import com.edualto.analytics.dto.StudentTopicInsightDto;
 import com.edualto.analytics.repository.StudentLearningAnalyticsRepository;
 import com.edualto.analytics.repository.StudentLearningAnalyticsRepository.AssignmentStatusRow;
 import com.edualto.analytics.repository.StudentLearningAnalyticsRepository.CourseOverviewRow;
 import com.edualto.analytics.repository.StudentLearningAnalyticsRepository.DailyMetricRow;
 import com.edualto.analytics.repository.StudentLearningAnalyticsRepository.EnrolledCourseMetaRow;
 import com.edualto.analytics.repository.StudentLearningAnalyticsRepository.QuizStatusRow;
+import com.edualto.analytics.repository.StudentLearningAnalyticsRepository.TopicEvidenceRow;
 import com.edualto.common.exception.BusinessException;
 import com.edualto.user.service.UserService;
 import java.math.BigDecimal;
@@ -146,6 +148,7 @@ public class StudentLearningAnalyticsService {
 
         List<StudentCoursePerformanceSummaryDto> coursePerformances = buildCoursePerformances(courses, quizzes, assignments);
         List<StudentScoreTrendPointDto> scoreTrend = buildScoreTrend(quizzes, assignments);
+        List<StudentTopicInsightDto> topicInsights = buildTopicInsights(repository.findTopicEvidence(studentId));
         List<StudentFocusItemDto> focusItems = buildFocusItems(courses, quizzes, assignments, now, todayVn);
 
         long totalLessons = courses.stream().mapToLong(CourseOverviewRow::totalLessons).sum();
@@ -233,9 +236,68 @@ public class StudentLearningAnalyticsService {
                 windowDailyActivity,
                 scoreTrend,
                 coursePerformances,
+                topicInsights,
                 focusItems,
                 prediction
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<StudentTopicInsightDto> getTopicInsights(UUID studentId) {
+        users.requireActiveStudent(studentId);
+        return buildTopicInsights(repository.findTopicEvidence(studentId));
+    }
+
+    List<StudentTopicInsightDto> buildTopicInsights(List<TopicEvidenceRow> rows) {
+        return rows.stream().map(row -> {
+            long evidenceCount = row.correctAnswers() + row.incorrectAnswers();
+            // One latest answer per distinct question prevents a repeated easy item dominating a topic.
+            double accuracy = row.distinctQuestions() == 0 ? 0.0
+                    : (double) row.latestCorrectAnswers() / row.distinctQuestions();
+            String status;
+            String label;
+            if (row.distinctQuestions() < 3) {
+                status = "INSUFFICIENT_DATA";
+                label = "Chưa đủ dữ liệu";
+            } else if (accuracy >= 0.80) {
+                status = "STRENGTH";
+                label = "Điểm mạnh";
+            } else if (accuracy <= 0.50) {
+                status = "WEAKNESS";
+                label = "Cần củng cố";
+            } else {
+                status = "DEVELOPING";
+                label = "Đang hình thành";
+            }
+            String evidence = String.format(
+                    Locale.ROOT,
+                    "Đúng %d/%d lượt trả lời · %d câu khác nhau · %d lần thử · hoàn thành %d/%d bài · %d ngày có hoạt động",
+                    row.correctAnswers(),
+                    evidenceCount,
+                    row.distinctQuestions(),
+                    row.attempts(),
+                    row.completedLessons(),
+                    row.lessonCount(),
+                    row.activeDays()
+            );
+            return new StudentTopicInsightDto(
+                    row.courseId(),
+                    row.courseTitle(),
+                    row.sectionId(),
+                    row.topic(),
+                    row.correctAnswers(),
+                    row.incorrectAnswers(),
+                    row.attempts(),
+                    row.distinctQuestions(),
+                    row.latestCorrectAnswers(),
+                    row.activeDays(),
+                    row.completedLessons(),
+                    row.lessonCount(),
+                    status,
+                    label,
+                    evidence
+            );
+        }).toList();
     }
 
     @Transactional(readOnly = true)

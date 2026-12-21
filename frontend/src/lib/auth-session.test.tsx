@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { AuthSessionProvider, useAuthSession } from "@/lib/auth-session";
+import { apiRequest } from "@/lib/api";
 import { getBrowserQueryClient } from "@/lib/query-provider";
 
 const activeUser = {
@@ -165,6 +166,54 @@ describe("AuthSessionProvider", () => {
     await waitFor(() => expect(screen.getByTestId("token")).toHaveTextContent("new-token"));
   });
 
+  it("keeps the active session when refresh is temporarily unavailable", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(tokenResponse("active-token"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AuthSessionProvider>
+        <Probe />
+      </AuthSessionProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Làm mới token" }));
+
+    await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Nguyen Van A"));
+    expect(screen.getByTestId("token")).toHaveTextContent("active-token");
+  });
+
+  it("clears the session when the refresh cookie is rejected", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(tokenResponse("active-token"))
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          success: false,
+          error: {
+            code: "INVALID_REFRESH_TOKEN",
+            message: "Phiên đăng nhập không hợp lệ",
+            details: [],
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AuthSessionProvider>
+        <Probe />
+      </AuthSessionProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Làm mới token" }));
+
+    await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Chưa đăng nhập"));
+  });
+
   it("does not restore a session when an in-flight refresh finishes after logout", async () => {
     let resolveRefresh!: (response: Response) => void;
     const refresh = new Promise<Response>((resolve) => {
@@ -240,10 +289,11 @@ describe("AuthSessionProvider", () => {
         ),
       );
 
-      expect(requestMock).toHaveBeenCalledTimes(2);
+      // Same-tab providers share one refresh promise; the lock remains available for truly
+      // separate tabs while this avoids rotating the same httpOnly cookie twice.
+      expect(requestMock).toHaveBeenCalledTimes(1);
       expect(requestMock).toHaveBeenNthCalledWith(1, "edualto.auth.refresh", expect.any(Function));
-      expect(requestMock).toHaveBeenNthCalledWith(2, "edualto.auth.refresh", expect.any(Function));
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(maxConcurrentRefresh).toBe(1);
     } finally {
       Reflect.deleteProperty(navigator, "locks");
@@ -336,6 +386,168 @@ describe("AuthSessionProvider", () => {
     } finally {
       Reflect.deleteProperty(navigator, "locks");
     }
+  });
+
+  it.each([403, 503])(
+    "holds the route on bootstrap %i and retries without writing a token to storage",
+    async (status) => {
+      const storage = vi.spyOn(Storage.prototype, "setItem");
+      vi.stubGlobal("BroadcastChannel", undefined);
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce(jsonResponse(status, {}))
+          .mockResolvedValueOnce(tokenResponse("private-access")),
+      );
+      render(
+        <AuthSessionProvider>
+          <Probe />
+        </AuthSessionProvider>,
+      );
+      await screen.findByText(/Chưa thể kết nối để làm mới phiên/);
+      expect(screen.getByTestId("loading")).toHaveTextContent("true");
+      await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+      await waitFor(() => expect(screen.getByTestId("name")).toHaveTextContent("Nguyen Van A"));
+      expect(screen.getByTestId("loading")).toHaveTextContent("false");
+      expect(storage).not.toHaveBeenCalled();
+    },
+  );
+
+  it("releases a stalled refresh so bootstrap can be retried without signing out", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        (_url: string, { signal }: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            signal?.addEventListener(
+              "abort",
+              () => reject(new DOMException("Timeout", "AbortError")),
+              { once: true },
+            );
+          }),
+      )
+      .mockResolvedValueOnce(tokenResponse("recovered"));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.useFakeTimers();
+    try {
+      render(
+        <AuthSessionProvider>
+          <Probe />
+        </AuthSessionProvider>,
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(screen.getByTestId("loading")).toHaveTextContent("true");
+      expect(screen.getByRole("button", { name: "Thử lại" })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByText("Nguyen Van A")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("coordinates concurrent 401s and refuses to replay an unrelated token", async () => {
+    let refreshes = 0;
+    const fetchMock = vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith("/auth/refresh")) {
+        refreshes++;
+        return tokenResponse(refreshes === 1 ? "expired" : "renewed");
+      }
+      const bearer = new Headers(options.headers).get("Authorization");
+      return bearer === "Bearer renewed"
+        ? jsonResponse(200, { success: true, data: "ok" })
+        : jsonResponse(401, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <AuthSessionProvider>
+        <Probe />
+      </AuthSessionProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
+    await act(async () => {
+      const calls = Array.from({ length: 8 }, () => apiRequest("/me", { accessToken: "expired" }));
+      expect(await Promise.all(calls)).toEqual(Array(8).fill("ok"));
+      await expect(apiRequest("/me", { accessToken: "unrelated" })).rejects.toMatchObject({
+        status: 401,
+      });
+    });
+    expect(refreshes).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(19);
+  });
+
+  it.each([403, 429, 503])(
+    "reports a temporary refresh failure on %i without replaying or signing out",
+    async (status) => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(tokenResponse("expired"))
+        .mockResolvedValueOnce(jsonResponse(401, {}))
+        .mockResolvedValueOnce(jsonResponse(status, {}))
+        .mockResolvedValueOnce(tokenResponse("reconnected"));
+      vi.stubGlobal("fetch", fetchMock);
+      render(
+        <AuthSessionProvider>
+          <Probe />
+        </AuthSessionProvider>,
+      );
+      await screen.findByText("Nguyen Van A");
+      await act(async () => {
+        await expect(apiRequest("/me", { accessToken: "expired" })).rejects.toMatchObject({
+          status: 503,
+          code: "SESSION_REFRESH_UNAVAILABLE",
+        });
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId("name")).toHaveTextContent("Nguyen Van A");
+      expect(screen.getByRole("button", { name: "Thử lại" })).toBeVisible();
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+      });
+      await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(screen.getByTestId("name")).toHaveTextContent("Nguyen Van A");
+    },
+  );
+
+  it("never retries a write under an account that replaced the rejected session", async () => {
+    const other = { ...activeUser, id: "other", fullName: "Other student" };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(tokenResponse("first-user"))
+      .mockResolvedValueOnce(jsonResponse(401, {}))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: {
+            tokenType: "Bearer",
+            accessToken: "second-user",
+            expiresInSeconds: 900,
+            user: other,
+          },
+          meta: null,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <AuthSessionProvider>
+        <Probe />
+      </AuthSessionProvider>,
+    );
+    await screen.findByText("Nguyen Van A");
+    await act(async () => {
+      await expect(
+        apiRequest("/lessons/example/complete", {
+          method: "POST",
+          accessToken: "first-user",
+        }),
+      ).rejects.toMatchObject({ status: 401 });
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("name")).toHaveTextContent("Other student");
   });
 
   it("clears the React Query cache on logout", async () => {

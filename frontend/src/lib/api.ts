@@ -52,15 +52,19 @@ let unauthorizedAccessTokenHandler: UnauthorizedAccessTokenHandler | null = null
 
 export function setUnauthorizedAccessTokenHandler(
   handler: UnauthorizedAccessTokenHandler | null,
+  expectedHandler?: UnauthorizedAccessTokenHandler,
 ): void {
+  if (handler === null && expectedHandler && unauthorizedAccessTokenHandler !== expectedHandler) {
+    return;
+  }
   unauthorizedAccessTokenHandler = handler;
 }
 
-async function requestPayload(
+async function requestResponse(
   path: string,
   options: ApiRequestOptions = {},
   retryUnauthorized = true,
-): Promise<unknown> {
+): Promise<Response> {
   const { accessToken, body, headers, ...init } = options;
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const isBinaryBody = typeof Blob !== "undefined" && body instanceof Blob;
@@ -87,33 +91,26 @@ async function requestPayload(
     });
   }
 
-  const payload = await parseJson(response);
-  if (!response.ok) {
-    if (
-      response.status === 401 &&
-      accessToken &&
-      retryUnauthorized &&
-      unauthorizedAccessTokenHandler
-    ) {
-      let refreshedToken: string | null = null;
-      try {
-        refreshedToken = await unauthorizedAccessTokenHandler(accessToken);
-      } catch {
-        refreshedToken = null;
-      }
-
-      if (refreshedToken) {
-        return requestPayload(path, { ...options, accessToken: refreshedToken }, false);
-      }
+  if (response.ok) return response;
+  if (
+    response.status === 401 &&
+    retryUnauthorized &&
+    accessToken &&
+    !new Headers(headers).has("Authorization") &&
+    unauthorizedAccessTokenHandler
+  ) {
+    init.signal?.throwIfAborted();
+    const replacement = await unauthorizedAccessTokenHandler(accessToken);
+    init.signal?.throwIfAborted();
+    if (replacement) {
+      return requestResponse(path, { ...options, accessToken: replacement }, false);
     }
-    throw toApiError(response.status, payload);
   }
-
-  return payload;
+  throw toApiError(response.status, await parseJson(response));
 }
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  return unwrapData<T>(await requestPayload(path, options));
+  return unwrapData<T>(await parseJson(await requestResponse(path, options)));
 }
 
 export type PageResult<T> = {
@@ -125,7 +122,7 @@ export async function apiPageRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<PageResult<T>> {
-  const payload = await requestPayload(path, options);
+  const payload = await parseJson(await requestResponse(path, options));
   if (!isApiResponse<T[]>(payload) || !Array.isArray(payload.data) || !payload.meta) {
     throw new Error("Dữ liệu danh sách không hợp lệ. Vui lòng thử lại.");
   }
@@ -133,38 +130,7 @@ export async function apiPageRequest<T>(
 }
 
 export async function apiBlobRequest(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
-  const { accessToken, body, headers, ...init } = options;
-  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
-  const isBinaryBody = typeof Blob !== "undefined" && body instanceof Blob;
-  let response: Response;
-  try {
-    response = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...init,
-      credentials: "include",
-      headers: buildHeaders(headers, body, accessToken, isFormData, isBinaryBody),
-      body:
-        body === undefined
-          ? undefined
-          : isFormData || isBinaryBody
-            ? (body as BodyInit)
-            : JSON.stringify(body),
-    });
-  } catch (error) {
-    if (init.signal?.aborted || (error instanceof Error && error.name === "AbortError"))
-      throw error;
-    throw new ApiClientError(0, {
-      code: "NETWORK_ERROR",
-      message: "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau.",
-      details: [],
-    });
-  }
-
-  if (!response.ok) {
-    const payload = await parseJson(response);
-    throw toApiError(response.status, payload);
-  }
-
-  return response.blob();
+  return (await requestResponse(path, options)).blob();
 }
 
 function buildHeaders(

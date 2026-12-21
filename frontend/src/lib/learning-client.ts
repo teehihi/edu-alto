@@ -37,6 +37,19 @@ export type LessonVideoAccess = {
   expiresAt: string;
 };
 
+export type VideoCheckpoint = {
+  id: string;
+  atSecond: number;
+  prompt: string;
+  options: string[];
+  answered: boolean;
+  answeredCorrect: boolean;
+};
+
+export type VideoCheckpointAnswer = {
+  selectedIndex: number;
+};
+
 export type CourseProgress = {
   courseId: string;
   totalLessons: number;
@@ -193,6 +206,35 @@ export async function fetchLessonVideoAccess(accessToken: string, lessonId: stri
   return apiRequest<LessonVideoAccess>(`/lessons/${encodeURIComponent(lessonId)}/video-access`, {
     accessToken,
   });
+}
+
+export async function fetchVideoCheckpoints(
+  accessToken: string,
+  lessonId: string,
+  signal?: AbortSignal,
+) {
+  return apiRequest<VideoCheckpoint[]>(
+    `/lessons/${encodeURIComponent(lessonId)}/video-checkpoints`,
+    { accessToken, signal },
+  );
+}
+
+export async function answerVideoCheckpoint(
+  accessToken: string,
+  lessonId: string,
+  checkpointId: string,
+  selectedIndex: number,
+  signal?: AbortSignal,
+) {
+  return apiRequest<VideoCheckpoint>(
+    `/lessons/${encodeURIComponent(lessonId)}/video-checkpoints/${encodeURIComponent(checkpointId)}/answer`,
+    {
+      method: "POST",
+      accessToken,
+      signal,
+      body: { selectedIndex } satisfies VideoCheckpointAnswer,
+    },
+  );
 }
 
 export async function fetchLessonResourceDownload(
