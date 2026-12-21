@@ -13,6 +13,7 @@ import com.edualto.user.domain.UserStatus;
 import com.edualto.user.repository.UserRepository;
 import com.edualto.auth.dto.ResetPasswordRequest;
 import com.edualto.auth.service.AuthService;
+import com.edualto.auth.service.HashingService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
@@ -60,6 +61,9 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private HashingService hashingService;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -387,9 +391,19 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
                 .andReturn();
         String nextRefreshToken = extractRefreshToken(refreshResult);
 
-        mockMvc.perform(post("/api/v1/auth/refresh")
+        MvcResult lateReplay = mockMvc.perform(post("/api/v1/auth/refresh")
                         .cookie(new Cookie("edualto.refresh", refreshToken)))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andReturn();
+        assertThat(lateReplay.getResponse().getHeader("Set-Cookie")).isNull();
+
+        // A late 401 for the old cookie must not invalidate the rotated cookie held by another
+        // active tab.
+        MvcResult rotated = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie("edualto.refresh", nextRefreshToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        nextRefreshToken = extractRefreshToken(rotated);
 
         MvcResult logoutResult = mockMvc.perform(post("/api/v1/auth/logout")
                         .cookie(new Cookie("edualto.refresh", nextRefreshToken)))
@@ -415,6 +429,26 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
                         .cookie(new Cookie("edualto.refresh", refreshToken)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("INVALID_REFRESH_TOKEN"));
+    }
+
+    @Test
+    void expiredRefreshTokenIsPersistentlyRevokedWithoutMutatingCookieResponse() throws Exception {
+        registerAndVerify("expired-refresh@example.com", "Password1");
+        String refreshToken = extractRefreshToken(loginResult("expired-refresh@example.com", "Password1"));
+        jdbcTemplate.update("update refresh_tokens set expires_at = ? where token_hash = ?",
+                Timestamp.from(Instant.now().minusSeconds(60)),
+                hashingService.sha256(refreshToken));
+
+        MvcResult expired = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie("edualto.refresh", refreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REFRESH_TOKEN"))
+                .andReturn();
+        assertThat(expired.getResponse().getHeader("Set-Cookie")).isNull();
+        assertThat(jdbcTemplate.queryForObject(
+                "select revoked_at is not null from refresh_tokens where token_hash = ?",
+                Boolean.class,
+                hashingService.sha256(refreshToken))).isTrue();
     }
 
     @Test

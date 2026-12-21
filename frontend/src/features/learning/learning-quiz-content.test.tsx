@@ -126,6 +126,41 @@ describe("LearningQuizContent", () => {
     expect(onPassed).toHaveBeenCalledOnce();
   });
 
+  it("keeps the chosen answer when renewal fails and submits the same attempt after recovery", async () => {
+    const user = userEvent.setup();
+    render(<LearningQuizContent lessonId="lesson-1" getAccessToken={getAccessToken} />);
+    await user.click(await screen.findByRole("button", { name: "Bắt đầu làm bài" }));
+    await user.click(await screen.findByRole("radio", { name: "React" }));
+    getAccessToken.mockResolvedValueOnce(null);
+    await user.click(screen.getByRole("button", { name: "Nộp bài kiểm tra" }));
+    expect(await screen.findByText(/Chưa thể xác thực phiên làm bài/)).toBeVisible();
+    expect(screen.getByRole("radio", { name: "React" })).toBeChecked();
+    expect(submitQuizMock).not.toHaveBeenCalled();
+    getAccessToken.mockResolvedValueOnce("renewed");
+    submitQuizMock.mockResolvedValueOnce({
+      id: "attempt-1",
+      quizId: "quiz-1",
+      score: 100,
+      correctAnswers: 1,
+      totalQuestions: 1,
+      passed: true,
+      submittedAt: "2026-09-30T10:00:00Z",
+      activityEventCount: 0,
+      review: [],
+    });
+    await user.click(screen.getByRole("button", { name: "Nộp bài kiểm tra" }));
+    expect(await screen.findByText("Đạt yêu cầu")).toBeVisible();
+    expect(startQuizMock).toHaveBeenCalledOnce();
+    expect(submitQuizMock).toHaveBeenCalledOnce();
+    expect(submitQuizMock).toHaveBeenCalledWith(
+      "renewed",
+      "lesson-1",
+      "session-1",
+      [{ questionId: "question-1", optionId: "option-a" }],
+      [],
+    );
+  });
+
   it("offers retry when the quiz cannot be loaded", async () => {
     fetchQuizMock.mockRejectedValueOnce(new Error("Mạng không ổn định."));
     const user = userEvent.setup();

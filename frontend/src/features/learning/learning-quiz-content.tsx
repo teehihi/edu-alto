@@ -81,7 +81,7 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
     storageKeyRef.current = null;
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên làm bài. Vui lòng thử lại.");
       const result = await fetchLearningQuiz(token, lessonId);
       if (quizLoadRequestId.current !== requestId) return;
       if (!result.questionCount) throw new Error("Bài kiểm tra hiện chưa có câu hỏi.");
@@ -210,7 +210,7 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
     setSubmitError("");
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên làm bài. Vui lòng thử lại.");
       const startedSession = await startLearningQuiz(token, lessonId);
       if (activeLessonId.current !== lessonId) return;
       timerExpiredSubmit.current = false;
@@ -258,7 +258,7 @@ export function LearningQuizContent({ lessonId, getAccessToken, onPassed }: Prop
       setSubmitError("");
       try {
         const token = await getAccessToken();
-        if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+        if (!token) throw new Error("Chưa thể xác thực phiên làm bài. Vui lòng thử lại.");
         const submission: LearningQuizAnswer[] = session.questions.flatMap((question) => {
           const optionId = answers[question.id];
           return optionId ? [{ questionId: question.id, optionId }] : [];
