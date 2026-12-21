@@ -11,6 +11,7 @@ import {
 import type { useLearningTelemetry } from "./use-learning-telemetry";
 import { useLessonVideoAccess } from "./use-lesson-video-access";
 import { VideoCheckpointQuestion } from "./video-checkpoint-question";
+import { LessonVideoControls } from "./lesson-video-controls";
 import { VideoTimestampNote, videoTimestamp } from "./video-timestamp-note";
 
 export type LessonVideoHandle = { seek: (seconds: number) => void };
@@ -67,9 +68,10 @@ export function LessonVideoPlayer({
   const { user, getAccessToken } = useAuthSession();
   const { access, error, setError, loading, renew } = useLessonVideoAccess(lesson.id);
   const storageKey = `edualto.playback.${user?.id}.${lesson.id}`;
+  const playerShell = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLVideoElement>(null);
   const playback = useRef<PlaybackPosition>({ position: 0, furthest: 0 });
-  const playing = useRef(false);
+  const playingRef = useRef(false);
   const resumeAfterAnswer = useRef(false);
   const autoRetried = useRef(false);
   const initialized = useRef(false);
@@ -79,6 +81,13 @@ export function LessonVideoPlayer({
   const [questionError, setQuestionError] = useState(false);
   const [requestId, setRequestId] = useState(0);
   const [prompt, setPrompt] = useState<VideoCheckpoint | null>(null);
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [furthestTime, setFurthestTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const next = questions.find((question) => !question.answeredCorrect);
   const { trackVideoPlay, trackVideoTimeUpdate, trackVideoPause, trackVideoEnded } = telemetry;
 
@@ -121,7 +130,7 @@ export function LessonVideoPlayer({
   useEffect(() => {
     const suspend = () => {
       if (document.visibilityState === "hidden") {
-        playing.current = false;
+        playingRef.current = false;
         player.current?.pause();
         if (initialized.current) writePosition(storageKey, playback.current);
       }
@@ -133,22 +142,32 @@ export function LessonVideoPlayer({
     };
   }, [storageKey]);
 
+  useEffect(() => {
+    const updateFullscreenState = () => {
+      setIsFullscreen(document.fullscreenElement === playerShell.current);
+    };
+    document.addEventListener("fullscreenchange", updateFullscreenState);
+    return () => document.removeEventListener("fullscreenchange", updateFullscreenState);
+  }, []);
+
   const pauseForQuestion = useCallback(
     (video: HTMLVideoElement, question: VideoCheckpoint) => {
-      playing.current = false;
+      playingRef.current = false;
+      setPlaying(false);
       video.pause();
-      if (document.fullscreenElement === video && document.exitFullscreen) {
+      if (document.fullscreenElement === playerShell.current && document.exitFullscreen) {
         void document.exitFullscreen().catch(() => undefined);
       }
       const second = Math.min(question.atSecond, video.duration || question.atSecond);
       if (Math.abs(video.currentTime - second) > 0.05) video.currentTime = second;
       playback.current.position = second;
       playback.current.furthest = Math.max(playback.current.furthest, second);
+      setFurthestTime(playback.current.furthest);
       writePosition(storageKey, playback.current);
       setPrompt(question);
       onPosition?.(second);
     },
-    [storageKey, onPosition],
+    [onPosition, playerShell, storageKey],
   );
 
   // A slow checkpoint request never blocks signed-link playback. Catch up once it resolves.
@@ -176,6 +195,8 @@ export function LessonVideoPlayer({
       if (Math.abs(video.currentTime - target) > 0.05) video.currentTime = target;
       playback.current.position = target;
       playback.current.furthest = Math.max(playback.current.furthest, target);
+      setFurthestTime(playback.current.furthest);
+      setCurrentTime(target);
       onPosition?.(target);
       // A seek starts a new telemetry sample. It never contributes the skipped interval.
       trackVideoPlay(target);
@@ -199,6 +220,8 @@ export function LessonVideoPlayer({
   );
 
   function metadataLoaded(video: HTMLVideoElement) {
+    setDuration(Number.isFinite(video.duration) ? video.duration : 0);
+    setCurrentTime(video.currentTime);
     let start = playback.current.position;
     if (!initialized.current) {
       initialized.current = true;
@@ -208,16 +231,17 @@ export function LessonVideoPlayer({
       if (!initialTime && start >= video.duration - 0.1 && !next) start = 0;
     }
     seek(video, start);
-    if (playing.current && !prompt && !document.hidden) {
+    if (playingRef.current && !prompt && !document.hidden) {
       void video.play().catch(() => {
-        playing.current = false;
+        playingRef.current = false;
       });
     }
   }
 
   function update(video: HTMLVideoElement) {
-    if (video.seeking || !playing.current || prompt || document.hidden) return;
+    if (video.seeking || !playingRef.current || prompt || document.hidden) return;
     const time = video.currentTime;
+    setCurrentTime(time);
     const state = playback.current;
     if (!completed && time > state.furthest + 5) {
       seek(video, time);
@@ -231,6 +255,7 @@ export function LessonVideoPlayer({
     if (autoRetried.current && time > state.position) autoRetried.current = false;
     state.position = time;
     state.furthest = Math.max(state.furthest, time);
+    setFurthestTime(state.furthest);
     if (Date.now() - lastWrite.current >= 2000) {
       writePosition(storageKey, state);
       lastWrite.current = Date.now();
@@ -246,6 +271,49 @@ export function LessonVideoPlayer({
     setNotice("Chính xác. Câu trả lời đã được lưu.");
   }
 
+  function togglePlay() {
+    const video = player.current;
+    if (!video || prompt || !duration) return;
+    if (video.paused) {
+      void video
+        .play()
+        .catch(() => setNotice("Không thể phát video. Hãy kiểm tra quyền phát của trình duyệt."));
+    } else {
+      video.pause();
+    }
+  }
+
+  function toggleMute() {
+    const video = player.current;
+    if (!video) return;
+    const nextMuted = !video.muted;
+    video.muted = nextMuted;
+    setMuted(nextMuted);
+  }
+
+  function changeVolume(nextVolume: number) {
+    const video = player.current;
+    if (!video || !Number.isFinite(nextVolume)) return;
+    video.volume = Math.max(0, Math.min(nextVolume, 1));
+    video.muted = nextVolume === 0;
+    setVolume(video.volume);
+    setMuted(video.muted);
+  }
+
+  async function toggleFullscreen() {
+    const shell = playerShell.current;
+    if (!shell) return;
+    try {
+      if (document.fullscreenElement === shell) {
+        await document.exitFullscreen();
+      } else if (shell.requestFullscreen) {
+        await shell.requestFullscreen();
+      }
+    } catch {
+      setNotice("Trình duyệt không hỗ trợ chế độ toàn màn hình cho video này.");
+    }
+  }
+
   // Wait for the new onPlay handler. An immediate play() can still see the old question
   // and pause again before React has removed the prompt.
   useEffect(() => {
@@ -259,12 +327,12 @@ export function LessonVideoPlayer({
 
   return (
     <>
-      <div className="bg-[#101a2c]">
+      <div ref={playerShell} className="bg-[#101a2c]">
         {access ? (
           <video
             key={access.videoUrl}
             ref={player}
-            controls
+            controls={false}
             playsInline
             preload="metadata"
             src={access.videoUrl}
@@ -278,17 +346,29 @@ export function LessonVideoPlayer({
                 return;
               }
               setNotice("");
-              playing.current = true;
+              playingRef.current = true;
+              setPlaying(true);
               trackVideoPlay(event.currentTarget.currentTime);
             }}
             onPause={() => {
-              playing.current = false;
+              playingRef.current = false;
+              setPlaying(false);
               if (initialized.current) writePosition(storageKey, playback.current);
               trackVideoPause();
             }}
             onTimeUpdate={(event) => update(event.currentTarget)}
+            onDurationChange={(event) => {
+              setDuration(
+                Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0,
+              );
+            }}
+            onVolumeChange={(event) => {
+              setMuted(event.currentTarget.muted);
+              setVolume(event.currentTarget.volume);
+            }}
             onEnded={(event) => {
-              playing.current = false;
+              playingRef.current = false;
+              setPlaying(false);
               trackVideoEnded();
               // If the teacher later changes the video length, the question remains reachable.
               if (next && !prompt) pauseForQuestion(event.currentTarget, next);
@@ -309,6 +389,31 @@ export function LessonVideoPlayer({
               {loading ? "Đang tải video…" : "Video chưa sẵn sàng"}
             </div>
           </div>
+        )}
+        {access && (
+          <LessonVideoControls
+            currentTime={currentTime}
+            duration={duration}
+            seekLimit={Math.min(
+              completed ? duration || Infinity : furthestTime,
+              next?.atSecond ?? Infinity,
+              duration || Infinity,
+            )}
+            playing={playing}
+            muted={muted}
+            volume={volume}
+            checkpointAt={next?.atSecond ?? null}
+            questionOpen={Boolean(prompt)}
+            onTogglePlay={togglePlay}
+            onSeek={(seconds) => {
+              const video = player.current;
+              if (video) seek(video, seconds);
+            }}
+            onToggleMute={toggleMute}
+            onVolumeChange={changeVolume}
+            onToggleFullscreen={() => void toggleFullscreen()}
+            isFullscreen={isFullscreen}
+          />
         )}
       </div>
       {prompt && (

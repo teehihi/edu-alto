@@ -304,7 +304,6 @@ export function InstructorCourseCurriculumPage({
   const [structure, setStructure] = useState<CourseStructure | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [checkpointLesson, setCheckpointLesson] = useState<Lesson | null>(null);
   const [curriculumImportOpen, setCurriculumImportOpen] = useState(false);
   const closeCurriculumImport = useCallback(() => setCurriculumImportOpen(false), []);
 
@@ -378,6 +377,8 @@ export function InstructorCourseCurriculumPage({
   const [quizCreateSubtests, setQuizCreateSubtests] = useState(false);
   const [quizQuestionsPerAttempt, setQuizQuestionsPerAttempt] = useState("1");
   const [quizDurationMinutes, setQuizDurationMinutes] = useState("0");
+  const [quizDueAt, setQuizDueAt] = useState("");
+  const [quizOriginalDueAt, setQuizOriginalDueAt] = useState<string | null>(null);
   const [quizQuestions, setQuizQuestions] = useState<QuizDraftQuestion[]>([
     createQuizDraftQuestion(1),
   ]);
@@ -430,6 +431,8 @@ export function InstructorCourseCurriculumPage({
         setQuizCreateSubtests(quiz.questionsPerAttempt > 0);
         setQuizQuestionsPerAttempt(String(quiz.questionsPerAttempt || 1));
         setQuizDurationMinutes(String(quiz.durationMinutes));
+        setQuizDueAt(toLocalDateTimeInput(quiz.dueAt));
+        setQuizOriginalDueAt(quiz.dueAt ?? null);
         setQuizQuestions(questions);
         nextQuizQuestionId.current = questions.length + 1;
         setQuizEditable(quiz.editable);
@@ -738,6 +741,8 @@ export function InstructorCourseCurriculumPage({
     setQuizCreateSubtests(false);
     setQuizQuestionsPerAttempt("1");
     setQuizDurationMinutes("0");
+    setQuizDueAt("");
+    setQuizOriginalDueAt(null);
     setQuizQuestions([createQuizDraftQuestion(1)]);
     nextQuizQuestionId.current = 2;
     setIncompleteQuizLessonId(null);
@@ -746,7 +751,11 @@ export function InstructorCourseCurriculumPage({
     setLessonModalOpen(true);
   };
 
-  const handleOpenEditLesson = (secId: string, lesson: Lesson) => {
+  const handleOpenEditLesson = (
+    secId: string,
+    lesson: Lesson,
+    initialTab: LessonEditorTab = "details",
+  ) => {
     quizLoadRequestId.current += 1;
     setQuizLoading(false);
     setQuizLoadError(null);
@@ -757,7 +766,7 @@ export function InstructorCourseCurriculumPage({
     setLessonTitle(lesson.title);
     setLessonDescription(lesson.description || "");
     setLessonType(lesson.type);
-    setLessonEditorTab("details");
+    setLessonEditorTab(initialTab);
     setLessonObjectives(lesson.objectives?.length ? lesson.objectives : ["", ""]);
     setLessonTextContent(lesson.textContent || "");
     setLessonVideoFile(null);
@@ -1150,6 +1159,16 @@ export function InstructorCourseCurriculumPage({
         setLessonEditorTab("quiz");
         return;
       }
+      const deadline = quizDueAt ? new Date(quizDueAt) : null;
+      if (
+        deadline &&
+        (!Number.isFinite(deadline.getTime()) ||
+          toLocalDateTimeInput(deadline.toISOString()) !== quizDueAt)
+      ) {
+        setLessonFormError("Hạn nộp không hợp lệ. Vui lòng chọn lại ngày và giờ.");
+        setLessonEditorTab("quiz");
+        return;
+      }
       const invalidQuestion = quizQuestions.find(
         (question) =>
           !question.prompt.trim() ||
@@ -1170,6 +1189,10 @@ export function InstructorCourseCurriculumPage({
         passingScore,
         questionsPerAttempt,
         durationMinutes,
+        ...(deadline && quizDueAt !== toLocalDateTimeInput(quizOriginalDueAt)
+          ? { dueAt: deadline.toISOString() }
+          : {}),
+        ...(!deadline && quizOriginalDueAt ? { clearDueAt: true } : {}),
         questions: quizQuestions.map((question) => ({
           prompt: question.prompt.trim(),
           options: question.options
@@ -1853,8 +1876,10 @@ export function InstructorCourseCurriculumPage({
                                             <button
                                               type="button"
                                               className="focus-ring inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 active:bg-emerald-100"
-                                              onClick={() => setCheckpointLesson(lesson)}
-                                              aria-haspopup="dialog"
+                                              onClick={() =>
+                                                handleOpenEditLesson(sec.id, lesson, "resources")
+                                              }
+                                              aria-label={`Mở câu hỏi video trong bài ${lesson.title}`}
                                             >
                                               <FileQuestion className="size-4" aria-hidden="true" />
                                               Câu hỏi video
@@ -2805,6 +2830,41 @@ export function InstructorCourseCurriculumPage({
                             disabled={lessonFormLoading}
                             onFileChange={setLessonThumbnailFile}
                           />
+                          <section
+                            aria-label={
+                              editingLesson?.type === "VIDEO" ? undefined : "Câu hỏi trong video"
+                            }
+                            className={
+                              editingLesson?.type === "VIDEO"
+                                ? undefined
+                                : "rounded-xl border border-emerald-100 bg-emerald-50/30"
+                            }
+                          >
+                            {editingLesson?.type === "VIDEO" ? (
+                              <VideoCheckpointEditor
+                                embedded
+                                courseId={courseId}
+                                lesson={editingLesson}
+                                onClose={() => undefined}
+                              />
+                            ) : (
+                              <div className="space-y-2 p-4 sm:p-5">
+                                <h4
+                                  id="lesson-video-questions-title"
+                                  className="text-sm font-semibold text-primary"
+                                >
+                                  Câu hỏi trong video
+                                </h4>
+                                <p className="text-xs leading-5 text-[#62748e]">
+                                  Đặt câu hỏi tại các mốc video để học viên dừng lại, trả lời và
+                                  tiếp tục. Câu hỏi được lưu riêng với thông tin bài học.
+                                </p>
+                                <p className="rounded-lg border border-dashed border-emerald-200 bg-white p-3 text-xs leading-5 text-slate-600">
+                                  Hãy lưu bài học video trước, sau đó mở lại bài để thêm câu hỏi.
+                                </p>
+                              </div>
+                            )}
+                          </section>
                         </>
                       ) : lessonType === "ASSIGNMENT" ? (
                         <>
@@ -2917,6 +2977,8 @@ export function InstructorCourseCurriculumPage({
                           createSubtests={quizCreateSubtests}
                           questionsPerAttempt={quizQuestionsPerAttempt}
                           durationMinutes={quizDurationMinutes}
+                          dueAt={quizDueAt}
+                          onDueAtChange={setQuizDueAt}
                           onPassingScoreChange={setQuizPassingScore}
                           onCreateSubtestsChange={setQuizCreateSubtests}
                           onQuestionsPerAttemptChange={setQuizQuestionsPerAttempt}
@@ -3061,19 +3123,6 @@ export function InstructorCourseCurriculumPage({
         </div>
       )}
 
-      {checkpointLesson && (
-        <VideoCheckpointEditor
-          key={checkpointLesson.id}
-          courseId={courseId}
-          lesson={checkpointLesson}
-          onClose={(saved) => {
-            setCheckpointLesson(null);
-            if (saved)
-              setFeedback({ isOpen: true, title: "Đã lưu câu hỏi video", tone: "success" });
-          }}
-        />
-      )}
-
       {curriculumImportOpen ? (
         <CurriculumImportDialog
           courseId={courseId}
@@ -3145,4 +3194,12 @@ export function InstructorCourseCurriculumPage({
       {!embedded ? <Footer /> : null}
     </div>
   );
+}
+
+function toLocalDateTimeInput(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return localDate.toISOString().slice(0, 16);
 }

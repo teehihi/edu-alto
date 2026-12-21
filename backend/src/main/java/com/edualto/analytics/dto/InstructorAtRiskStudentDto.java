@@ -9,14 +9,10 @@ public record InstructorAtRiskStudentDto(
         String studentEmail,
         UUID courseId,
         String courseTitle,
-        String riskLevel,
         String statusBadge,
-        String badgeColor,
-        int completionProbabilityPct,
-        String primaryFactor,
         String primaryFactorLabel,
         int daysSinceLastActivity,
         Instant enrolledAt,
-        String actionHref
+        StudySupport.Status support
 ) {
 }

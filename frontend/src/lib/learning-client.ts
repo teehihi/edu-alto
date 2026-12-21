@@ -128,6 +128,7 @@ export type LearningQuiz = {
   questionCount: number;
   questionsPerAttempt: number;
   durationMinutes: number;
+  dueAt?: string | null;
   questions: {
     id: string;
     prompt: string;

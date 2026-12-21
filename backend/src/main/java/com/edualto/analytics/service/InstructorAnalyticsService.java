@@ -25,8 +25,11 @@ public class InstructorAnalyticsService {
 
     private final InstructorAnalyticsRepository repository;
     private final UserService users;
+    private final StudySupportService support;
 
-    public InstructorAnalyticsService(InstructorAnalyticsRepository repository, UserService users) {
+    public InstructorAnalyticsService(InstructorAnalyticsRepository repository, UserService users,
+            StudySupportService support) {
+        this.support = support;
         this.repository = repository;
         this.users = users;
     }
@@ -92,7 +95,7 @@ public class InstructorAnalyticsService {
                 totalCompletedLessons
         );
 
-        List<InstructorAtRiskStudentDto> atRiskStudents = repository.findAtRiskStudents(
+        List<InstructorAtRiskStudentDto> atRiskStudents = support.roster(
                 instructorId,
                 courseId
         );

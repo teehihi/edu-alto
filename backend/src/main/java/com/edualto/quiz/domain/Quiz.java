@@ -31,6 +31,9 @@ public class Quiz {
     @Column(name = "duration_minutes", nullable = false)
     private int durationMinutes;
 
+    @Column(name = "due_at")
+    private Instant dueAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -58,6 +61,8 @@ public class Quiz {
     public BigDecimal getPassingScore() { return passingScore; }
     public int getQuestionsPerAttempt() { return questionsPerAttempt; }
     public int getDurationMinutes() { return durationMinutes; }
+    public Instant getDueAt() { return dueAt; }
+    public void setDueAt(Instant dueAt) { this.dueAt = dueAt; }
     public Instant getCreatedAt() { return createdAt; }
     public List<QuizQuestion> getQuestions() { return questions; }
 

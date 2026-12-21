@@ -6,6 +6,8 @@ import { LearningPortal } from "./learning-portal";
 import { clearQueryClient } from "@/lib/query-provider";
 import * as learningClient from "@/lib/learning-client";
 import * as instructorCourseClient from "@/lib/instructor-course-client";
+import * as assignmentClient from "@/lib/assignment-client";
+import * as scheduleClient from "@/lib/schedule-client";
 import * as studentAnalyticsClient from "@/lib/student-analytics-client";
 import * as recommendationClient from "@/lib/recommendation-client";
 import { ApiClientError } from "@/lib/api";
@@ -250,6 +252,9 @@ describe("LearningPortal for instructors", () => {
   });
 
   it("renders active enrolled course card and progress when enrollments exist", async () => {
+    vi.spyOn(scheduleClient, "fetchCalendarEvents").mockResolvedValue([]);
+    vi.spyOn(assignmentClient, "fetchMyAssignments").mockResolvedValue([]);
+
     vi.spyOn(learningClient, "fetchMyEnrollments").mockResolvedValue({
       data: [
         {

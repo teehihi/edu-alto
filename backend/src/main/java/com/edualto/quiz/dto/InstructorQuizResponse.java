@@ -1,6 +1,7 @@
 package com.edualto.quiz.dto;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -10,6 +11,7 @@ public record InstructorQuizResponse(
         BigDecimal passingScore,
         int questionsPerAttempt,
         int durationMinutes,
+        Instant dueAt,
         boolean editable,
         List<Question> questions
 ) {

@@ -4,6 +4,8 @@ export type CreateInstructorQuizRequest = {
   passingScore: number;
   questionsPerAttempt: number;
   durationMinutes: number;
+  dueAt?: string;
+  clearDueAt?: boolean;
   questions: {
     prompt: string;
     options: { label: string; correct: boolean }[];
@@ -16,6 +18,7 @@ export type InstructorQuiz = {
   passingScore: number;
   questionsPerAttempt: number;
   durationMinutes: number;
+  dueAt?: string | null;
   editable: boolean;
   questions: {
     id: string;

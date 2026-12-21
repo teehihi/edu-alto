@@ -1,10 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
-  AlertTriangle,
   Award,
   BarChart3,
   CheckCircle2,
@@ -20,10 +19,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/features/auth/auth-client";
+import { EarlySupportDialog } from "@/features/instructor/early-support-dialog";
 import { formatVNDAmount } from "@/lib/format";
 import {
   fetchInstructorAnalyticsOverview,
+  type InstructorEarlySupport,
   type InstructorAnalyticsOverview,
+  type InstructorAtRiskStudent,
   type InstructorMonthlyTrend,
 } from "@/lib/instructor-analytics-client";
 
@@ -41,6 +43,39 @@ const statusStyle = {
   ARCHIVED: "bg-slate-100 text-slate-700 ring-1 ring-slate-200",
 } as const;
 
+const supportStatusCopy: Record<InstructorEarlySupport["status"], string> = {
+  NOT_SENT: "Chưa nhắc",
+  REMINDED: "Đã nhắc",
+  RETURNED: "Đã quay lại học",
+};
+
+const supportEmailCopy: Record<InstructorEarlySupport["emailStatus"], string> = {
+  UNAVAILABLE: "Email chưa bật hoặc không khả dụng",
+  READY: "Chưa gửi email",
+  QUEUED: "Email đang xếp hàng",
+  SENT: "Email đã gửi",
+  FAILED: "Gửi email thất bại",
+};
+
+function getSupportState(student: InstructorAtRiskStudent): InstructorEarlySupport {
+  return (
+    student.support ?? {
+      status: "NOT_SENT",
+      emailStatus: "UNAVAILABLE",
+      remindedAt: null,
+      returnedAt: null,
+      nextAllowedAt: null,
+      canSend: true,
+    }
+  );
+}
+
+function getSupportActionLabel(support: InstructorEarlySupport): string {
+  if (support.canSend) return "Hỗ trợ";
+  if (support.nextAllowedAt && Date.parse(support.nextAllowedAt) > Date.now()) return "Xem nhắc";
+  return "Không cần nhắc";
+}
+
 export function InstructorAnalyticsPage() {
   const { accessToken, loading: authLoading } = useAuth();
   const [data, setData] = useState<InstructorAnalyticsOverview | null>(null);
@@ -53,6 +88,8 @@ export function InstructorAnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hoveredTrend, setHoveredTrend] = useState<InstructorMonthlyTrend | null>(null);
+  const [supportStudent, setSupportStudent] = useState<InstructorAtRiskStudent | null>(null);
+  const supportTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const triggerReload = useCallback(() => {
     setRefreshTick((tick) => tick + 1);
@@ -111,6 +148,38 @@ export function InstructorAnalyticsPage() {
     totalCertificates: 0,
     totalCompletedLessons: 0,
   };
+
+  const closeSupportDialog = useCallback(() => {
+    setSupportStudent(null);
+    requestAnimationFrame(() => supportTriggerRef.current?.focus());
+  }, []);
+
+  const handleOpenSupport = (student: InstructorAtRiskStudent, trigger: HTMLButtonElement) => {
+    if (!accessToken) {
+      setError("Vui lòng đăng nhập để thực hiện thao tác này.");
+      return;
+    }
+    supportTriggerRef.current = trigger;
+    setSupportStudent(student);
+  };
+
+  const handleSupportSent = useCallback(
+    (support: InstructorEarlySupport) => {
+      setData((current) => {
+        if (!current || !supportStudent) return current;
+        return {
+          ...current,
+          atRiskStudents: current.atRiskStudents?.map((student) =>
+            student.studentId === supportStudent.studentId &&
+            student.courseId === supportStudent.courseId
+              ? { ...student, support }
+              : student,
+          ),
+        };
+      });
+    },
+    [supportStudent],
+  );
 
   const handleExportCsv = () => {
     if (!data) return;
@@ -741,18 +810,18 @@ export function InstructorAnalyticsPage() {
         )}
       </section>
 
-      {/* At-Risk Students Section (EDU-127: AI/ML Risk Prediction) */}
-      <section aria-label="Học viên cần quan tâm & hỗ trợ" className="mb-6 space-y-3">
+      {/* Early learning support */}
+      <section aria-label="Học viên cần hỗ trợ sớm" className="mb-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="size-5 text-amber-500" aria-hidden="true" />
+            <Users className="size-5 text-primary" aria-hidden="true" />
             <h2 className="text-base font-semibold text-heading">Học viên cần hỗ trợ sớm</h2>
             <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">
               {atRiskStudents.length} học viên
             </span>
           </div>
           <span className="text-xs text-muted">
-            Dự báo nguy cơ bỏ dở qua tần suất học và điểm số
+            Dựa trên bằng chứng hoạt động học được ghi nhận
           </span>
         </div>
 
@@ -767,14 +836,11 @@ export function InstructorAnalyticsPage() {
                   <th scope="col" className="px-3 py-3">
                     Khóa học
                   </th>
-                  <th scope="col" className="px-3 py-3 text-center">
-                    Cảnh báo
-                  </th>
                   <th scope="col" className="px-3 py-3">
                     Dấu hiệu chính
                   </th>
-                  <th scope="col" className="px-4 py-3 min-w-[140px]">
-                    Khả năng hoàn thành
+                  <th scope="col" className="px-3 py-3">
+                    Trạng thái hỗ trợ
                   </th>
                   <th scope="col" className="px-4 py-3 text-center">
                     Thao tác
@@ -785,15 +851,15 @@ export function InstructorAnalyticsPage() {
                 {loading ? (
                   Array.from({ length: 2 }).map((_, i) => (
                     <tr key={i}>
-                      <td colSpan={6} className="px-6 py-4">
+                      <td colSpan={5} className="px-6 py-4">
                         <Skeleton className="h-6 w-full" />
                       </td>
                     </tr>
                   ))
                 ) : atRiskStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-6 py-6 text-center text-xs text-muted">
-                      Không có học viên nào trong diện nguy cơ bỏ dở.
+                    <td colSpan={5} className="px-6 py-6 text-center text-xs text-muted">
+                      Chưa có học viên nào cần hỗ trợ dựa trên dữ liệu hoạt động hiện có.
                     </td>
                   </tr>
                 ) : (
@@ -811,58 +877,52 @@ export function InstructorAnalyticsPage() {
                           {st.courseTitle}
                         </span>
                       </td>
-                      <td className="px-3 py-3.5 text-center whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                            st.badgeColor === "rose"
-                              ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
-                              : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
-                          }`}
-                        >
-                          {st.statusBadge}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3.5 whitespace-nowrap">
-                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                          {st.primaryFactorLabel}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-3 py-3.5 align-top">
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-semibold text-slate-900">
-                              {st.completionProbabilityPercentage}%
-                            </span>
-                            <span className="text-[10px] text-muted">
-                              Nghỉ {st.daysInactive} ngày
-                            </span>
-                          </div>
-                          <div
-                            className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100"
-                            role="progressbar"
-                            aria-valuenow={st.completionProbabilityPercentage}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                          >
-                            <div
-                              className={`h-full rounded-full transition-all duration-500 ${
-                                st.badgeColor === "rose" ? "bg-rose-500" : "bg-amber-500"
-                              }`}
-                              style={{
-                                width: `${Math.min(100, st.completionProbabilityPercentage)}%`,
-                              }}
-                            />
-                          </div>
+                          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                            {st.primaryFactorLabel}
+                          </span>
+                          <p className="text-[11px] text-muted">
+                            {st.daysSinceLastActivity ?? st.daysInactive ?? 0} ngày chưa hoạt động
+                          </p>
                         </div>
                       </td>
+                      <td className="px-3 py-3.5 align-top">
+                        {(() => {
+                          const support = getSupportState(st);
+                          const statusClass =
+                            support.status === "RETURNED"
+                              ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                              : support.status === "REMINDED"
+                                ? "bg-blue-50 text-blue-700 ring-blue-200"
+                                : "bg-slate-100 text-slate-700 ring-slate-200";
+                          return (
+                            <div className="space-y-1.5 min-w-[170px]">
+                              <span
+                                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ${statusClass}`}
+                              >
+                                {supportStatusCopy[support.status]}
+                              </span>
+                              <p className="text-[11px] text-muted">
+                                {supportEmailCopy[support.emailStatus]}
+                              </p>
+                            </div>
+                          );
+                        })()}
+                      </td>
                       <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                        <Link
-                          href={`/instructor/courses/${encodeURIComponent(st.courseId)}/overview`}
-                          className="focus-ring inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium text-primary border border-primary/20 hover:bg-primary/5 transition"
+                        <button
+                          type="button"
+                          ref={(element) => {
+                            if (supportStudent?.studentId === st.studentId)
+                              supportTriggerRef.current = element;
+                          }}
+                          onClick={(event) => void handleOpenSupport(st, event.currentTarget)}
+                          className="focus-ring inline-flex items-center gap-1 rounded-md border border-primary/20 px-2.5 py-1 text-[11px] font-medium text-primary transition hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-60"
+                          aria-label={`Mở hỗ trợ cho ${st.studentName}`}
                         >
-                          <span>Hỗ trợ</span>
-                          <ExternalLink className="size-3" />
-                        </Link>
+                          <span>{getSupportActionLabel(getSupportState(st))}</span>
+                        </button>
                       </td>
                     </tr>
                   ))
@@ -1022,6 +1082,15 @@ export function InstructorAnalyticsPage() {
           </div>
         </div>
       </section>
+
+      {supportStudent && accessToken ? (
+        <EarlySupportDialog
+          accessToken={accessToken}
+          student={supportStudent}
+          onClose={closeSupportDialog}
+          onSupportSent={handleSupportSent}
+        />
+      ) : null}
     </div>
   );
 }

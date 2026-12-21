@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { LearningRecommendationsWidget } from "@/features/learning/learning-recommendations-widget";
+import { EarlySupportCard } from "@/features/learning/portal/early-support-card";
 import {
   OverviewActivityChart,
   OverviewRightRail,
@@ -31,6 +32,11 @@ import {
   fetchStudentLearningAnalytics,
   type StudentLearningAnalyticsOverview,
 } from "@/lib/student-analytics-client";
+import {
+  fetchStudentEarlySupport,
+  updateStudentEarlySupportEmailPreference,
+  type StudentEarlySupportResponse,
+} from "@/lib/student-early-support-client";
 
 export function Overview({
   userName,
@@ -43,13 +49,19 @@ export function Overview({
   progress: Record<string, CourseProgress>;
   isInstructor?: boolean;
 }) {
-  const { getAccessToken } = useAuthSession();
+  const { user, getAccessToken } = useAuthSession();
   const [instructorBannerDismissed, setInstructorBannerDismissed] = useState(false);
   const [activityMetric, setActivityMetric] = useState<"hours" | "lessons">("hours");
   const [selectedDate, setSelectedDate] = useState<number>(new Date().getDate());
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [analytics, setAnalytics] = useState<StudentLearningAnalyticsOverview | null>(null);
+  const [earlySupport, setEarlySupport] = useState<StudentEarlySupportResponse | null>(null);
+  const [earlySupportLoading, setEarlySupportLoading] = useState(!isInstructor);
+  const [earlySupportError, setEarlySupportError] = useState(false);
+  const [earlySupportEmailSaving, setEarlySupportEmailSaving] = useState(false);
+  const [earlySupportEmailError, setEarlySupportEmailError] = useState<string | null>(null);
+  const [earlySupportRetry, setEarlySupportRetry] = useState(0);
 
   const recent = enrollments.slice(0, 3);
   const primaryCourse = recent[0];
@@ -106,6 +118,63 @@ export function Overview({
       active = false;
     };
   }, [getAccessToken, currentYear, currentMonth]);
+
+  useEffect(() => {
+    let active = true;
+
+    if (isInstructor || !user?.id) {
+      setEarlySupport(null);
+      setEarlySupportLoading(false);
+      setEarlySupportError(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setEarlySupport(null);
+    setEarlySupportLoading(true);
+    setEarlySupportError(false);
+    setEarlySupportEmailError(null);
+
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) throw new Error("Missing access token");
+        const response = await fetchStudentEarlySupport(token);
+        if (!active) return;
+        setEarlySupport(response);
+        setEarlySupportLoading(false);
+      } catch {
+        if (!active) return;
+        setEarlySupportLoading(false);
+        setEarlySupportError(true);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [getAccessToken, isInstructor, earlySupportRetry, user?.id]);
+
+  async function handleEarlySupportEmailPreferenceChange(emailOptOut: boolean): Promise<void> {
+    const token = await getAccessToken();
+    if (!token) {
+      setEarlySupportEmailError("Phiên học đã hết hạn. Vui lòng đăng nhập lại để lưu lựa chọn.");
+      throw new Error("Missing access token");
+    }
+
+    setEarlySupportEmailSaving(true);
+    setEarlySupportEmailError(null);
+    try {
+      const response = await updateStudentEarlySupportEmailPreference(token, emailOptOut);
+      setEarlySupport((current) => (current ? { ...current, ...response } : current));
+    } catch {
+      setEarlySupportEmailError("Không thể lưu lựa chọn lúc này. Vui lòng thử lại.");
+      throw new Error("Unable to update early-support email preference");
+    } finally {
+      setEarlySupportEmailSaving(false);
+    }
+  }
 
   // Events grouped by day of current month
   const eventsByDay: Record<number, CalendarEvent[]> = {};
@@ -276,6 +345,18 @@ export function Overview({
           </div>
         </div>
       </section>
+
+      {!isInstructor && (
+        <EarlySupportCard
+          loading={earlySupportLoading}
+          suggestion={earlySupport?.suggestion ?? null}
+          emailOptOut={earlySupportError ? null : (earlySupport?.emailOptOut ?? null)}
+          emailPreferenceError={earlySupportEmailError}
+          onEmailOptOutChange={handleEarlySupportEmailPreferenceChange}
+          onRetry={() => setEarlySupportRetry((value) => value + 1)}
+          savingEmailPreference={earlySupportEmailSaving}
+        />
+      )}
 
       {/* 2. Instructor Mode Alert (Streamlined & Dismissible) */}
       {isInstructor && !instructorBannerDismissed && (
