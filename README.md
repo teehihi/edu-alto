@@ -36,7 +36,7 @@
 Dự án được xây dựng với mục tiêu đem lại trải nghiệm học tập chuẩn mực và mượt mà cho thị trường Việt Nam:
 - **Trải nghiệm học tập chuẩn xác:** Giao diện bám sát thiết kế Figma với hệ thống Design Tokens nhất quán (Primary `#20B486`, Heading `#101A2C`), hiển thị nội dung trực quan, hỗ trợ xem trước video và bài kiểm tra trắc nghiệm tương tác cao.
 - **Thanh toán tức thì đa kênh:** Tích hợp chuyển khoản tự động qua **VietQR (SePay)**, ví điện tử **MoMo**, cổng quốc tế **Stripe** và **VNPay** với cơ chế webhook bất đồng bộ, kích hoạt ghi danh ngay sau thanh toán.
-- **Biên soạn bài giảng & Trắc nghiệm AI:** Bộ công cụ giảng viên chuyên sâu với trình tạo khóa học kéo thả, hỗ trợ **Google Gemini AI** tự động sinh đề trắc nghiệm thông minh từ đề cương.
+- **Biên soạn bài giảng và trắc nghiệm** — Giảng viên có thể tạo bản nháp để duyệt từ tài liệu của mình khi quản trị viên đã [bật Gemini hoặc Meta Model API](docs/deployment/model-api.md).
 - **Kiến trúc bền vững:** Áp dụng mô hình **Modular Monolith** phân tầng rõ ràng, cơ chế HttpOnly Cookie bảo mật cao chống XSS, cache phân tán Redis 8, Flyway migration và pipeline kiểm thử tự động với Testcontainers.
 
 ---
@@ -75,7 +75,8 @@ Hỗ trợ tạo mã VietQR động, thanh toán quét mã tức thời và tự
 - **Khám phá khóa học thông minh:** Bộ lọc đa tiêu chí (danh mục, cấp độ, giá, đánh giá), tìm kiếm full-text, phân trang chuẩn RESTful.
 - **Học thử miễn phí:** Xem video học thử hoặc tài liệu mẫu trước khi quyết định ghi danh.
 - **Giỏ hàng & Thanh toán đa kênh:** Hỗ trợ thanh toán VietQR tự động qua SePay, MoMo, Stripe; xử lý đơn hết hạn và xác nhận tức thì qua Webhook.
-- **Không gian học tập chuyên sâu:** Trình phát video streaming có phân quyền chặt chẽ, theo dõi tiến độ hoàn thành theo từng bài học (Progress tracking).
+- **Học qua video** — Lưu ghi chú theo thời điểm và trả lời [câu hỏi do giảng viên duyệt](docs/api/api-design.md#learning) trong lúc xem.
+- **Phân tích học tập** — Xem [bằng chứng theo từng chương](docs/api/api-design.md#analytics), số lần làm quiz và các bài đã hoàn thành.
 - **Làm bài thi trắc nghiệm (Quiz):** Giao diện làm bài kiểm tra đếm ngược thời gian thực, tự động chấm điểm và hiển thị giải thích chi tiết.
 - **Tương tác & Đánh giá:** Đánh giá khóa học (Rating & Review) và hệ thống thông báo sự kiện học tập theo thời gian thực.
 
@@ -83,9 +84,9 @@ Hỗ trợ tạo mã VietQR động, thanh toán quét mã tức thời và tự
 - **Bảng điều khiển giảng viên:** Thống kê trực quan số lượng học viên ghi danh, tổng khóa học và doanh thu thực tế.
 - **Bộ công cụ biên soạn khóa học (Course Builder):** Tạo và cập nhật khóa học, tải ảnh bìa (tự động nén WebP tại backend), cấu hình giá khuyến mãi.
 - **Biên tập giáo trình (Curriculum Management):** Quản lý cấu trúc phân cấp linh hoạt theo Chương (`Section`) và Bài học (`Lesson`).
-- **Tạo bài thi trắc nghiệm thông minh với Gemini AI:**
+- **Biên soạn bài trắc nghiệm**
   - Soạn câu hỏi thủ công với nhiều đáp án lựa chọn và giải thích đáp án.
-  - Sử dụng trợ lý **Google Gemini AI** tự động tạo bộ câu hỏi trắc nghiệm chất lượng cao dựa trên chủ đề và mục tiêu của bài học.
+  - Dùng trợ lý AI để soạn câu hỏi từ nguồn đã chọn, kiểm tra đáp án và chỉnh sửa trước khi lưu.
 - **Quản lý học viên:** Theo dõi danh sách học viên ghi danh, tiến độ học tập và kết quả kiểm tra.
 
 ### 🛡 3. Dành cho Quản trị viên (Admin Workspace)
@@ -112,7 +113,7 @@ Domain (Entities, Value Objects & Core Rules)
    ↓
 Repository (Spring Data JPA / Native SQL Projections)
    ↓
-Infrastructure (PostgreSQL 16, Redis 8, Cloudflare R2, Gemini AI)
+Infrastructure (PostgreSQL 16, Redis 8, Cloudflare R2, Gemini or Meta Model API)
 ```
 
 ### Ranh Giới 20 Module Độc Lập
@@ -124,7 +125,7 @@ Hệ thống được chia thành các vertical slice độc lập về nghiệp
 - `quiz` & `assignment`: Kiểm tra đánh giá, chấm điểm và AI Question Generator.
 - `commerce` & `payment`: Đơn hàng, giỏ hàng, webhook thanh toán VietQR / MoMo / Stripe.
 - `admin`: Trung tâm vận hành, phân quyền người dùng và báo cáo thống kê.
-- `ai`: Tích hợp Google Gemini API phục vụ các tác vụ thông minh.
+- `ai` — Chọn Gemini hoặc Meta Model API cho Alto Bot, nhập giáo trình, gợi ý học tập và soạn quiz.
 - `notification`, `discussion`, `review`, `certificate`, `analytics`...
 
 ---
@@ -143,11 +144,11 @@ Hệ thống được chia thành các vertical slice độc lập về nghiệp
 | **Java Runtime** | [Eclipse Temurin OpenJDK](https://adoptium.net/) | `Java 25 LTS` | Runtime Java phiên bản hỗ trợ dài hạn mới nhất |
 | **Security** | Spring Security & JJWT | `7.0.x` | Stateless JWT + HttpOnly Cookie, bảo vệ CSRF/XSS |
 | **Database** | [PostgreSQL](https://www.postgresql.org/) | `16-alpine` | Cơ sở dữ liệu quan hệ chính với UUID primary keys |
-| **Database Migration** | [Flyway](https://flywaydb.org/) | `11.14.1` | Quản lý 35 file migration cơ sở dữ liệu (V1–V36) |
+| **Database Migration** | [Flyway](https://flywaydb.org/) | `11.14.1` | Quản lý 37 tệp migration cơ sở dữ liệu (đến V38) |
 | **Distributed Cache** | [Redis](https://redis.io/) | `8.8.0` | Cache danh mục khóa học, session và rate-limiting |
 | **Integration Testing**| [Testcontainers](https://testcontainers.com/) | `2.0.5` | Chạy database PostgreSQL 16 cô lập trong Docker khi test |
 | **Cloud Storage** | [Cloudflare R2](https://www.cloudflare.com/products/r2/) | S3 API | Lưu trữ ảnh và tài liệu bài học, presigned stream video |
-| **AI Integration** | [Google Gemini AI](https://ai.google.dev/) | `gemini-1.5` | Trợ lý thông minh hỗ trợ biên soạn câu hỏi Quiz |
+| **AI Integration** | [Gemini hoặc Meta Model API](docs/deployment/model-api.md) | Cấu hình tại backend | Mặc định tắt, có thể đổi nhà cung cấp mà vẫn giữ chỉ mục tìm kiếm |
 | **Cloud Hosting** | [AWS Lightsail](https://aws.amazon.com/lightsail/) & [Vercel](https://vercel.com/) | Ubuntu VPS | Triển khai container hóa với Caddy Reverse Proxy SSL |
 
 ---
@@ -314,7 +315,7 @@ pnpm backend:test
 ├── backend/                 # Mã nguồn Backend Spring Boot 4 / Java 25 LTS
 │   ├── src/main/java/com/edualto/
 │   │   ├── admin/           # Bảng quản trị, phân quyền RBAC & thống kê
-│   │   ├── ai/              # Tích hợp Google Gemini AI sinh câu hỏi Quiz
+│   │   ├── ai/              # Tích hợp Gemini và Meta Model API
 │   │   ├── auth/            # Xác thực, JWT, OTP, Refresh Token
 │   │   ├── course/          # Khóa học, giáo trình, bài học, danh mục
 │   │   ├── commerce/        # Đơn hàng, thanh toán VietQR/MoMo/Stripe
@@ -324,7 +325,7 @@ pnpm backend:test
 │   │   ├── user/            # Quản lý người dùng, vai trò & hồ sơ cá nhân
 │   │   └── common/          # Cấu hình bảo mật, Redis, Swagger, exception
 │   ├── src/main/resources/
-│   │   └── db/migration/    # 35 file migration Flyway cho PostgreSQL (V1–V36)
+│   │   └── db/migration/    # 37 tệp migration Flyway cho PostgreSQL (đến V38)
 │   ├── Dockerfile           # Multi-stage Docker build cho backend
 │   └── pom.xml              # Maven dependencies & plugins
 ├── frontend/                # Mã nguồn Frontend Next.js 16 / React 19

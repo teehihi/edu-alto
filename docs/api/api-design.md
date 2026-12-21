@@ -191,11 +191,25 @@ Checkout accepts one optional `promotionCode`; it can discount only the matching
 GET  /api/v1/courses/{courseId}/sections
 GET  /api/v1/lessons/{lessonId}
 GET  /api/v1/lessons/{lessonId}/video-access
+GET  /api/v1/instructor/courses/{courseId}/lessons/{lessonId}/video-checkpoints
+PUT  /api/v1/instructor/courses/{courseId}/lessons/{lessonId}/video-checkpoints
+GET  /api/v1/lessons/{lessonId}/video-checkpoints
+POST /api/v1/lessons/{lessonId}/video-checkpoints/{checkpointId}/answer
 POST /api/v1/lessons/{lessonId}/complete
 GET  /api/v1/me/courses/{courseId}/progress
 ```
 
 Giảng viên sở hữu khóa học tải video lên R2 bằng luồng `POST /api/v1/instructor/courses/{courseId}/sections/{sectionId}/lessons/{lessonId}/video-upload-url` rồi gọi `.../video-upload-complete`. Backend chỉ cấp URL cho bài học `VIDEO`, giới hạn MP4/WebM tối đa 2 GB, sinh object key và xác minh metadata từ R2 trước khi gắn tệp vào bài học. PUT phải gửi `Content-Type` và `Cache-Control: private, no-store` đúng như chữ ký; cấu hình CORS của bucket cần cho phép hai header này. Học viên đã ghi danh đang hoạt động lấy liên kết phát có hạn 10 phút qua `GET /api/v1/lessons/{lessonId}/video-access`; endpoint media công khai không phục vụ namespace `course-videos/`. Giữ bucket R2 ở chế độ riêng tư và không cấu hình `publicUrlPrefix` cho namespace `course-videos/` để URL ký sẵn là đường truy cập duy nhất tới video.
+
+### Câu hỏi trong video và ghi chú
+
+Trong giáo trình của mình, giảng viên chọn **Câu hỏi video** trên bài `VIDEO` đã lưu, chọn **Thêm câu hỏi**, nhập mốc phút và giây, chọn đáp án rồi **Duyệt và lưu**. Đặt mốc trước khi video kết thúc. `PUT` thay cả danh sách, tối đa 100 câu theo thứ tự `atSecond` tăng dần từ giây 1. Mỗi câu có `prompt`, từ 2 đến 6 `options` khác nhau và một `correctIndex` bắt đầu từ 0. Gửi `{"checkpoints":[]}` để gỡ điều kiện. Khi sửa hoặc xóa câu hỏi, câu trả lời cũ của câu đó cũng bị xóa. Câu giữ nguyên vẫn giữ kết quả.
+
+Học viên đã ghi danh xem câu hỏi của bài đã xuất bản mà không nhận đáp án đúng. Trình phát dừng tại mốc, gửi `{"selectedIndex":0}` nếu chọn phương án đầu tiên và tiếp tục sau khi trả lời đúng nếu tab đang hiển thị và trình duyệt cho phép. Máy chủ lưu kết quả theo tài khoản qua các lần tải lại. Trả lời sai thứ tự hoặc gọi `complete` khi còn câu chưa đúng trả HTTP 409. Khi tải câu hỏi chậm, video vẫn chạy và dừng ở mốc cần trả lời khi dữ liệu tới. Sau 10 giây chờ, người học có thể chọn **Tải lại câu hỏi**. Luồng này hoạt động khi AI tắt.
+
+Hai trang học khóa và học từng bài dùng video HTML5 có URL ký sẵn. Trình phát tạm dừng khi ẩn tab, giới hạn tua tới phần đã xem cho tới khi hoàn thành và xin URL mới khoảng 30 giây trước khi hết hạn. Vị trí xem và mốc xa nhất lưu cục bộ theo tài khoản và bài trên trình duyệt. **Thêm ghi chú** lưu mốc vào ghi chú cá nhân trên máy chủ, có thể mở lại từ `/learning/notes` trong giới hạn tua hiện tại. Đường dẫn `/learning/saved-lessons` vẫn mở được dữ liệu cũ. Tài liệu đã lưu được giữ riêng.
+
+Vị trí, thời lượng xem và ghi chú không tự cấp hoàn thành. Bài không có câu hỏi giữ cách hoàn thành thủ công. Máy chủ kiểm tra câu trả lời theo thứ tự, không xác nhận người học thực sự đã xem từng giây. Quy tắc phát và tua phía trình duyệt chỉ hỗ trợ trải nghiệm trên trình phát này. Trang học hiện không dùng iframe video bên thứ ba. Muốn hỗ trợ trình phát nhúng khác cần API điều khiển và sự kiện tương ứng của nhà cung cấp.
 
 ## Quiz
 
@@ -295,12 +309,20 @@ DELETE /api/v1/instructor/notifications/{notificationId}
 
 ```text
 GET /api/v1/me/analytics/learning-summary
+GET /api/v1/me/learning-analytics
+GET /api/v1/me/learning-analytics/courses/{courseId}
+GET /api/v1/me/learning-analytics/topic-advice/availability
+POST /api/v1/me/learning-analytics/topic-advice
 GET /api/v1/instructor/courses/{courseId}/analytics
 GET /api/v1/instructor/analytics/course-metrics
 GET /api/v1/admin/analytics/overview
 ```
 
 Student chỉ đọc dữ liệu của chính mình. Instructor chỉ đọc course mình quản lý. Admin đọc toàn hệ thống.
+
+`GET /api/v1/me/learning-analytics` trả `topicInsights` theo chương của khóa đã xuất bản còn ghi danh hiệu lực. Thống kê dùng toàn bộ lịch sử đủ điều kiện, độc lập với bộ lọc số ngày của biểu đồ. Dưới ba câu quiz khác nhau, giao diện báo **Chưa đủ dữ liệu**. Với mỗi câu, chỉ câu trả lời gần nhất quyết định nhận xét. Tỷ lệ đúng từ 80% là **Điểm mạnh**, từ 50% trở xuống là **Cần củng cố**, còn lại là **Đang hình thành**. Tổng đúng và sai qua mọi lần thử, số bài hoàn thành và ngày hoạt động theo giờ Việt Nam bổ sung bối cảnh.
+
+`GET .../topic-advice/availability` kiểm tra tính năng. Khi học viên yêu cầu, `POST .../topic-advice` tính lại dữ liệu của chính tài khoản đã xác thực. [Cấu hình gợi ý](../deployment/model-api.md) quy định dữ liệu tổng hợp được gửi và phương án khi dịch vụ lỗi. Nhận xét và gợi ý không thay đổi điểm chính thức.
 
 `GET /api/v1/instructor/analytics/course-metrics` trả về một aggregate cho mỗi khóa học của giảng viên hiện tại: `courseId`, `chapterCount`, `publicReviewCount`, `paidOrderCount`, `activeEnrollmentCount`, `wishlistCount` và `certificateCount`. Đánh giá chỉ đếm trạng thái `PUBLISHED`, đơn hàng chỉ đếm đơn `PAID`, lượt ghi danh chỉ đếm trạng thái `ACTIVE`; chứng chỉ đếm bản đã cấp và wishlist đếm lượt lưu theo tài khoản. Endpoint tổng hợp theo lô để dashboard không cần gọi từng khóa học.
 
