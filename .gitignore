@@ -28,3 +28,4 @@ __pycache__/
 
 # Generated local ETL exports & checkpoints
 data/academic_exports/
+/reports/ml_model_visual_report.html
