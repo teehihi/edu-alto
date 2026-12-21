@@ -5,8 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
-  Bookmark,
-  BookmarkCheck,
   BookOpen,
   Check,
   CircleCheck,
@@ -18,9 +16,10 @@ import {
   LoaderCircle,
   MessageSquare,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClientError } from "@/lib/api";
 import { LearningLessonDiscussions } from "@/features/learning/learning-lesson-discussions";
+import { LessonVideoPlayer, type LessonVideoHandle } from "./lesson-video-player";
 import { useLearningTelemetry } from "@/features/learning/use-learning-telemetry";
 import {
   completeLearningLesson,
@@ -28,11 +27,7 @@ import {
   fetchLearningCurriculum,
   fetchLearningLesson,
   fetchMyEnrollments,
-  fetchSavedLessons,
-  fetchLessonVideoAccess,
   fetchLessonResourceDownload,
-  saveLearningLesson,
-  unsaveLearningLesson,
   triggerResourceDownload,
   type CourseProgress,
   type LearningCurriculum,
@@ -44,6 +39,11 @@ import { LearningWorkspaceShell } from "@/features/learning/learning-workspace-s
 import { cn } from "@/lib/cn";
 
 export function LearningLessonPage({ lessonId }: { lessonId: string }) {
+  const { user } = useAuthSession();
+  return <LearningLessonContent key={`${user?.id}.${lessonId}`} lessonId={lessonId} />;
+}
+
+function LearningLessonContent({ lessonId }: { lessonId: string }) {
   const { user, isLoading: sessionLoading, getAccessToken } = useAuthSession();
   const userId = user?.id;
   const router = useRouter();
@@ -55,93 +55,38 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [bookmarkBusy, setBookmarkBusy] = useState(false);
   const [error, setError] = useState("");
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [videoExpiresAt, setVideoExpiresAt] = useState<string | null>(null);
-  const [videoLoading, setVideoLoading] = useState(false);
-  const [videoError, setVideoError] = useState("");
   const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<string | null>(null);
   const [resourceError, setResourceError] = useState("");
-  const videoPositionRef = useRef(0);
-  const videoWasPlayingRef = useRef(false);
-  const videoAutoRetryCountRef = useRef(0);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoRef = useRef<LessonVideoHandle>(null);
+  const lessonCompleted = Boolean(progress?.completedLessonIds?.includes(lessonId));
   const [currentVideoTime, setCurrentVideoTime] = useState(0);
   const [activeTab, setActiveTab] = useState<"content" | "qa">("content");
-  const {
-    primeAccessToken,
-    trackVideoPlay,
-    trackVideoTimeUpdate,
-    trackVideoPause,
-    trackVideoEnded,
-    trackResourceDownload,
-    flushBeforeComplete,
-  } = useLearningTelemetry({
+  const telemetry = useLearningTelemetry({
     lesson,
     activeLessonKey: lessonId,
     getAccessToken,
   });
 
-  const handleSeekVideo = useCallback((seconds: number) => {
-    if (videoRef.current) {
-      videoRef.current.currentTime = seconds;
-      void videoRef.current.play().catch(() => undefined);
-      videoRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  }, []);
-
-  const refreshVideoAccess = useCallback(async () => {
-    setVideoLoading(true);
-    setVideoError("");
-    try {
-      const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-      primeAccessToken(token);
-      const videoAccess = await fetchLessonVideoAccess(token, lessonId);
-      setVideoUrl(videoAccess.videoUrl);
-      setVideoExpiresAt(videoAccess.expiresAt);
-      return true;
-    } catch (reason) {
-      setVideoError(
-        reason instanceof ApiClientError && reason.status === 404
-          ? "Video chưa được tải lên hoặc hiện không khả dụng."
-          : reason instanceof ApiClientError && reason.status === 403
-            ? "Bạn cần ghi danh khóa học này để xem video."
-            : reason instanceof Error
-              ? reason.message
-              : "Chưa thể mở video. Vui lòng thử lại.",
-      );
-      return false;
-    } finally {
-      setVideoLoading(false);
-    }
-  }, [getAccessToken, lessonId, primeAccessToken]);
+  const { primeAccessToken, trackResourceDownload, flushBeforeComplete } = telemetry;
+  const handleSeekVideo = useCallback((seconds: number) => videoRef.current?.seek(seconds), []);
 
   useEffect(() => {
     if (sessionLoading) return;
     if (!userId) {
       router.replace(
-        `/login?next=${encodeURIComponent(`/learning/lessons/${lessonId}${courseId ? `?courseId=${courseId}` : ""}`)}`,
+        `/login?next=${encodeURIComponent(`/learning/lessons/${lessonId}${window.location.search}`)}`,
       );
       return;
     }
     let active = true;
     void getAccessToken()
       .then((token) => {
-        if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+        if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
         primeAccessToken(token);
-        return Promise.all([
-          fetchLearningLesson(token, lessonId),
-          fetchSavedLessons(token).catch(() => null),
-        ]).then(async ([result, savedLessons]) => {
+        return fetchLearningLesson(token, lessonId).then(async (result) => {
           if (!active) return;
           setLesson(result);
-          setSaved(
-            savedLessons ? savedLessons.data.some((item) => item.lessonId === lessonId) : false,
-          );
-          if (result.lessonType === "VIDEO") void refreshVideoAccess();
 
           try {
             const [enrollmentsResult, progressResult] = await Promise.allSettled([
@@ -195,50 +140,14 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
     return () => {
       active = false;
     };
-  }, [
-    courseId,
-    getAccessToken,
-    lessonId,
-    primeAccessToken,
-    refreshVideoAccess,
-    router,
-    sessionLoading,
-    userId,
-  ]);
-
-  useEffect(() => {
-    if (!videoExpiresAt || !videoUrl) return;
-    const millisecondsUntilRefresh = new Date(videoExpiresAt).getTime() - Date.now() - 30_000;
-    const timeout = window.setTimeout(
-      () => void refreshVideoAccess(),
-      Math.max(millisecondsUntilRefresh, 1000),
-    );
-    return () => window.clearTimeout(timeout);
-  }, [refreshVideoAccess, videoExpiresAt, videoUrl]);
-
-  function handleVideoError() {
-    if (!videoUrl || videoAutoRetryCountRef.current >= 1) {
-      setVideoError("Video bị gián đoạn. Hãy thử làm mới liên kết để tiếp tục xem.");
-      return;
-    }
-    videoAutoRetryCountRef.current += 1;
-    void refreshVideoAccess();
-  }
-
-  function handleVideoMetadataLoaded(event: SyntheticEvent<HTMLVideoElement>) {
-    const player = event.currentTarget;
-    if (videoPositionRef.current > 0) player.currentTime = videoPositionRef.current;
-    if (videoWasPlayingRef.current) void player.play().catch(() => undefined);
-    videoAutoRetryCountRef.current = 0;
-    setVideoError("");
-  }
+  }, [getAccessToken, lessonId, primeAccessToken, router, sessionLoading, userId]);
 
   async function markComplete() {
     setSaving(true);
     setError("");
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       primeAccessToken(token);
       flushBeforeComplete();
       const result = await completeLearningLesson(token, lessonId);
@@ -256,7 +165,7 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
     setResourceError("");
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       const access = await fetchLessonResourceDownload(token, lesson.id, attachmentId);
       const attachment = lesson.attachments.find((item) => item.id === attachmentId);
       triggerResourceDownload(access.downloadUrl);
@@ -265,22 +174,6 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
       setResourceError("Chưa thể tải tài liệu. Vui lòng thử lại.");
     } finally {
       setDownloadingAttachmentId(null);
-    }
-  }
-
-  async function toggleSaved() {
-    setBookmarkBusy(true);
-    setError("");
-    try {
-      const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-      if (saved) await unsaveLearningLesson(token, lessonId);
-      else await saveLearningLesson(token, lessonId);
-      setSaved(!saved);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Chưa thể cập nhật bài học đã lưu.");
-    } finally {
-      setBookmarkBusy(false);
     }
   }
 
@@ -345,22 +238,6 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
                     </p>
                     <h1 className="mt-2 text-2xl font-bold md:text-3xl">{lesson.title}</h1>
                   </div>
-                  <button
-                    type="button"
-                    onClick={toggleSaved}
-                    disabled={bookmarkBusy}
-                    aria-pressed={saved}
-                    className="focus-ring inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-[#dfe9e4] bg-white px-3 text-sm font-semibold text-[#52605a] transition hover:border-primary hover:text-primary disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {bookmarkBusy ? (
-                      <LoaderCircle className="h-4 w-4 animate-spin" />
-                    ) : saved ? (
-                      <BookmarkCheck className="h-4 w-4" />
-                    ) : (
-                      <Bookmark className="h-4 w-4" />
-                    )}
-                    <span className="hidden sm:inline">{saved ? "Đã lưu" : "Lưu bài học"}</span>
-                  </button>
                 </div>
               </header>
               {lesson.lessonType === "QUIZ" ? (
@@ -371,88 +248,15 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
                 />
               ) : lesson.lessonType === "VIDEO" ? (
                 <>
-                  <div className="bg-[#101a2c] p-3 sm:p-5">
-                    {videoUrl ? (
-                      <video
-                        ref={videoRef}
-                        key={videoUrl}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        src={videoUrl}
-                        aria-label={`Video bài học: ${lesson.title}`}
-                        onTimeUpdate={(event) => {
-                          const time = event.currentTarget.currentTime;
-                          trackVideoTimeUpdate(time);
-                          videoPositionRef.current = time;
-                          setCurrentVideoTime(time);
-                        }}
-                        onPlay={(event) => {
-                          videoWasPlayingRef.current = true;
-                          trackVideoPlay(event.currentTarget.currentTime);
-                        }}
-                        onPause={() => {
-                          videoWasPlayingRef.current = false;
-                          trackVideoPause();
-                        }}
-                        onEnded={() => {
-                          videoWasPlayingRef.current = false;
-                          trackVideoEnded();
-                        }}
-                        onLoadedMetadata={handleVideoMetadataLoaded}
-                        onError={handleVideoError}
-                        className="mx-auto aspect-video max-h-[72vh] w-full rounded-lg bg-black"
-                      />
-                    ) : (
-                      <div className="grid aspect-video place-items-center rounded-lg bg-slate-900 px-5 text-center text-white">
-                        <div>
-                          <CirclePlay
-                            className="mx-auto h-10 w-10 text-primary"
-                            aria-hidden="true"
-                          />
-                          <p role="status" className="mt-3 text-sm">
-                            {videoLoading ? "Đang tải video…" : "Video chưa sẵn sàng"}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  {videoUrl && !videoError ? (
-                    <div className="flex flex-col gap-2 px-5 pt-4 sm:flex-row sm:items-center sm:justify-between md:px-8">
-                      <p className="text-xs text-[#84908b]">
-                        Liên kết xem được tự làm mới khi cần.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          videoAutoRetryCountRef.current = 0;
-                          void refreshVideoAccess();
-                        }}
-                        disabled={videoLoading}
-                        className="focus-ring min-h-9 self-start rounded-lg px-3 text-xs font-semibold text-primary transition hover:bg-primary-soft disabled:opacity-60 sm:self-auto"
-                      >
-                        {videoLoading ? "Đang làm mới…" : "Làm mới liên kết"}
-                      </button>
-                    </div>
-                  ) : null}
-                  {videoError ? (
-                    <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-8">
-                      <p role="alert" className="text-sm text-rose-700">
-                        {videoError}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          videoAutoRetryCountRef.current = 0;
-                          void refreshVideoAccess();
-                        }}
-                        disabled={videoLoading}
-                        className="focus-ring inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg border border-primary px-4 text-sm font-semibold text-primary hover:bg-primary-soft disabled:opacity-60"
-                      >
-                        {videoLoading ? "Đang thử lại…" : "Tải lại video"}
-                      </button>
-                    </div>
-                  ) : null}
+                  <LessonVideoPlayer
+                    key={`${userId}.${lesson.id}`}
+                    ref={videoRef}
+                    lesson={lesson}
+                    completed={lessonCompleted}
+                    telemetry={telemetry}
+                    initialTime={searchParams.get("t")}
+                    onPosition={setCurrentVideoTime}
+                  />
 
                   <div className="border-b border-[#edf1ef] px-5 md:px-8">
                     <nav className="-mb-px flex gap-6" aria-label="Nội dung bài học">
@@ -505,14 +309,14 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
                   )}
                   <footer className="flex flex-col gap-4 border-t border-[#edf1ef] px-5 py-5 sm:flex-row sm:items-center sm:justify-between md:px-8">
                     <span role="status" className="flex items-center gap-2 text-sm text-[#77837e]">
-                      {progress?.completed
+                      {lessonCompleted
                         ? "Đã hoàn thành bài học"
                         : "Học xong, đánh dấu để lưu tiến độ của bạn."}
                     </span>
                     <button
                       type="button"
                       onClick={markComplete}
-                      disabled={saving || progress?.completed}
+                      disabled={saving || lessonCompleted}
                       className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white transition hover:bg-[#159e75] disabled:cursor-not-allowed disabled:bg-[#9bdcc5]"
                     >
                       {saving ? (
@@ -522,7 +326,7 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
                       )}
                       {saving
                         ? "Đang lưu…"
-                        : progress?.completed
+                        : lessonCompleted
                           ? "Đã hoàn thành"
                           : "Đánh dấu hoàn thành"}
                     </button>
@@ -643,7 +447,7 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
                   )}
                   <footer className="flex flex-col gap-4 border-t border-[#edf1ef] px-5 py-5 sm:flex-row sm:items-center sm:justify-between md:px-8">
                     <span role="status" className="flex items-center gap-2 text-sm text-[#77837e]">
-                      {progress?.completed ? (
+                      {lessonCompleted ? (
                         <>
                           <CircleCheck className="h-5 w-5 text-primary" />
                           Đã hoàn thành bài học
@@ -655,7 +459,7 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
                     <button
                       type="button"
                       onClick={markComplete}
-                      disabled={saving || progress?.completed}
+                      disabled={saving || lessonCompleted}
                       className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white transition hover:bg-[#159e75] disabled:cursor-not-allowed disabled:bg-[#9bdcc5]"
                     >
                       {saving ? (
@@ -665,7 +469,7 @@ export function LearningLessonPage({ lessonId }: { lessonId: string }) {
                       )}
                       {saving
                         ? "Đang lưu..."
-                        : progress?.completed
+                        : lessonCompleted
                           ? "Đã hoàn thành"
                           : "Đánh dấu hoàn thành"}
                     </button>

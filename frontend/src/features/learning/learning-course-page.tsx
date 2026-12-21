@@ -28,6 +28,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FeedbackModal } from "@/components/ui/feedback-modal";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { LearningWorkspaceShell } from "@/features/learning/learning-workspace-shell";
+import { LessonVideoPlayer } from "./lesson-video-player";
 import { useLearningTelemetry } from "@/features/learning/use-learning-telemetry";
 import { ApiClientError } from "@/lib/api";
 import { useAuthSession } from "@/lib/auth-session";
@@ -36,7 +37,6 @@ import {
   fetchCourseProgress,
   fetchLearningCurriculum,
   fetchLearningLesson,
-  fetchLessonVideoAccess,
   fetchLessonResourceDownload,
   fetchMyEnrollments,
   fetchSavedLessonResources,
@@ -239,8 +239,22 @@ function RelatedCourseCard({
 }
 
 export function LearningCoursePage({ courseId }: { courseId: string }) {
+  const { user } = useAuthSession();
+  // Reset private lesson state only when the account, course or learner role changes.
+  return (
+    <LearningCourseContent
+      key={`${user?.id}.${courseId}.${user?.roles.includes("STUDENT")}`}
+      courseId={courseId}
+    />
+  );
+}
+
+function LearningCourseContent({ courseId }: { courseId: string }) {
   const { user, isLoading: sessionLoading, getAccessToken } = useAuthSession();
   const router = useRouter();
+  const userId = user?.id ?? null;
+  const isStudent = user?.roles.includes("STUDENT") ?? false;
+  const activeLessonKey = `edualto.learning.selection.${userId}.${courseId}`;
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [course, setCourse] = useState<CourseDetail | null>(null);
   const [curriculum, setCurriculum] = useState<LearningCurriculum | null>(null);
@@ -264,8 +278,7 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
   const [outlineCollapsed, setOutlineCollapsed] = useState(false);
   const [activeLessonId, setActiveLessonId] = useState("");
   const [activeLessonContent, setActiveLessonContent] = useState<LessonContent | null>(null);
-  const [activeLessonVideoUrl, setActiveLessonVideoUrl] = useState<string | null>(null);
-  const [activeLessonLoading, setActiveLessonLoading] = useState(false);
+  const [lessonRetry, setLessonRetry] = useState(0);
   const [activeLessonError, setActiveLessonError] = useState("");
   const [completingLessonId, setCompletingLessonId] = useState<string | null>(null);
   const [completionFeedback, setCompletionFeedback] = useState<{
@@ -285,50 +298,24 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
   const instructor = course?.instructor ?? null;
   const currentLessonContent =
     activeLessonContent?.id === activeLessonId ? activeLessonContent : null;
-  const {
-    primeAccessToken,
-    trackVideoPlay,
-    trackVideoTimeUpdate,
-    trackVideoPause,
-    trackVideoEnded,
-    trackResourceDownload,
-    flushBeforeComplete,
-  } = useLearningTelemetry({
+  const telemetry = useLearningTelemetry({
     lesson: currentLessonContent,
     activeLessonKey: activeLessonId,
     getAccessToken,
   });
+  const { primeAccessToken, trackResourceDownload, flushBeforeComplete } = telemetry;
 
   useEffect(() => {
     if (sessionLoading) return;
-    if (!user) {
+    if (!userId) {
       router.replace(`/login?next=${encodeURIComponent(`/learning/courses/${courseId}`)}`);
       return;
     }
 
-    setLoading(true);
-    setMessage("");
-    setEnrollment(null);
-    setCourse(null);
-    setCurriculum(null);
-    setProgress(null);
-    setReviews([]);
-    setReviewSummary(null);
-    setMyReview(null);
-    setReviewRating(5);
-    setReviewComment("");
-    setReviewError("");
-    setReviewSuccessModalOpen(false);
-    setRelatedCourses([]);
-    setActiveLessonId("");
-    setCompletingLessonId(null);
-    setCompletionFeedback(null);
-    setSavedAttachmentIds(new Set());
-    setResourceFeedback(null);
     let active = true;
     void getAccessToken()
       .then(async (token) => {
-        if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+        if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
         const page = await fetchMyEnrollments(token);
         const match = page.data.find((item) => item.courseId === courseId);
         if (!match) {
@@ -347,9 +334,16 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
         if (!active) return;
 
         const lessons = loadedCurriculum.sections.flatMap((section) => section.lessons);
-        const firstPlayableLesson = lessons.find((lesson) =>
+        const playableLessons = lessons.filter((lesson) =>
           ["TEXT", "VIDEO", "QUIZ"].includes(lesson.lessonType),
         );
+        let selected = playableLessons[0];
+        try {
+          const remembered = window.sessionStorage.getItem(activeLessonKey);
+          selected = playableLessons.find((lesson) => lesson.id === remembered) ?? selected;
+        } catch {
+          // Selection remains in component state when browser storage is disabled.
+        }
 
         setEnrollment(match);
         setCurriculum(loadedCurriculum);
@@ -368,13 +362,16 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
           .catch(() => {
             // Saving remains idempotent if the library status cannot be loaded.
           });
-        setActiveLessonId(firstPlayableLesson?.id ?? "");
+        setActiveLessonId(selected?.id ?? "");
         setExpandedSections(
           Object.fromEntries(
-            loadedCurriculum.sections.map((section, index) => [section.id, index === 0]),
+            loadedCurriculum.sections.map((section, index) => [
+              section.id,
+              selected ? section.lessons.some((lesson) => lesson.id === selected.id) : index === 0,
+            ]),
           ),
         );
-        const ownReviewRequest = user.roles.includes("STUDENT")
+        const ownReviewRequest = isStudent
           ? fetchMyCourseReview(token, courseId)
           : Promise.resolve(null);
         const relatedLoader = async () => {
@@ -466,13 +463,13 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
     return () => {
       active = false;
     };
-  }, [courseId, getAccessToken, router, sessionLoading, user]);
+  }, [activeLessonKey, courseId, getAccessToken, isStudent, router, sessionLoading, userId]);
 
   useEffect(() => {
     if (
       sessionLoading ||
       savingReview ||
-      !user ||
+      !userId ||
       enrollment?.courseId !== courseId ||
       enrollment.status !== "ACTIVE"
     ) {
@@ -485,9 +482,9 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
       if (!active || requestInFlight || document.visibilityState === "hidden") return;
       requestInFlight = true;
       try {
-        const ownReviewRequest = user.roles.includes("STUDENT")
+        const ownReviewRequest = isStudent
           ? getAccessToken().then((token) => {
-              if (!token) throw new Error("Phiên đăng nhập đã hết hạn.");
+              if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
               return fetchMyCourseReview(token, courseId);
             })
           : Promise.resolve(null);
@@ -505,8 +502,8 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
           const ownReview =
             ownReviewResult.status === "fulfilled"
               ? ownReviewResult.value
-              : (nextReviews.find((review) => review.studentId === user.id) ??
-                current.find((review) => review.studentId === user.id) ??
+              : (nextReviews.find((review) => review.studentId === userId) ??
+                current.find((review) => review.studentId === userId) ??
                 null);
           return mergePublishedOwnReview(nextReviews, ownReview);
         });
@@ -530,51 +527,20 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
       window.removeEventListener("focus", refreshWhenVisible);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [courseId, enrollment, getAccessToken, savingReview, sessionLoading, user]);
+  }, [courseId, enrollment, getAccessToken, isStudent, savingReview, sessionLoading, userId]);
 
   useEffect(() => {
-    if (!activeLessonId) {
-      setActiveLessonContent(null);
-      setActiveLessonVideoUrl(null);
-      setActiveLessonError("");
-      setActiveLessonLoading(false);
-      return;
-    }
-
+    if (!activeLessonId) return;
     let active = true;
-    setActiveLessonContent(null);
-    setActiveLessonVideoUrl(null);
-    setActiveLessonError("");
-    setActiveLessonLoading(true);
 
     void getAccessToken()
       .then(async (token) => {
-        if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+        if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
         primeAccessToken(token);
         const lesson = await fetchLearningLesson(token, activeLessonId);
         if (!active) return;
 
         setActiveLessonContent(lesson);
-        if (lesson.lessonType !== "VIDEO") return;
-
-        try {
-          const videoAccess = await fetchLessonVideoAccess(token, activeLessonId);
-          if (active) {
-            if (videoAccess.videoUrl.trim()) setActiveLessonVideoUrl(videoAccess.videoUrl);
-            else setActiveLessonError("Bài học này chưa có video được tải lên.");
-          }
-        } catch (reason) {
-          if (!active) return;
-          setActiveLessonError(
-            reason instanceof ApiClientError && reason.status === 404
-              ? "Bài học này chưa có video được tải lên."
-              : reason instanceof ApiClientError && reason.status === 403
-                ? "Bạn cần ghi danh khóa học này để xem video."
-                : reason instanceof Error
-                  ? reason.message
-                  : "Chưa thể tải video bài học.",
-          );
-        }
       })
       .catch((reason: unknown) => {
         if (active) {
@@ -588,15 +554,12 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
                   : "Chưa thể tải nội dung bài học.",
           );
         }
-      })
-      .finally(() => {
-        if (active) setActiveLessonLoading(false);
       });
 
     return () => {
       active = false;
     };
-  }, [activeLessonId, getAccessToken, primeAccessToken]);
+  }, [activeLessonId, getAccessToken, lessonRetry, primeAccessToken]);
 
   const allLessons = curriculum?.sections.flatMap((section) => section.lessons) ?? [];
   const activeLesson = allLessons.find(
@@ -604,8 +567,7 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
       lesson.id === activeLessonId && ["TEXT", "VIDEO", "QUIZ"].includes(lesson.lessonType),
   );
   const waitingForLessonContent =
-    Boolean(activeLessonId) &&
-    (activeLessonLoading || (!currentLessonContent && !activeLessonError));
+    Boolean(activeLessonId) && !currentLessonContent && !activeLessonError;
   const courseTitle = course?.title ?? enrollment?.courseTitle ?? "Đang tải khóa học";
   const ratingCounts = [5, 4, 3, 2, 1].map((rating) => ({
     rating,
@@ -623,7 +585,7 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
     setDownloadingAttachmentId(attachmentId);
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       const access = await fetchLessonResourceDownload(
         token,
         currentLessonContent.id,
@@ -645,7 +607,7 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
     setResourceFeedback(null);
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       await saveLearningResource(token, attachmentId);
       setSavedAttachmentIds((current) => new Set(current).add(attachmentId));
       setResourceFeedback({ attachmentId, text: "Đã thêm vào thư viện", isError: false });
@@ -674,7 +636,7 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
     setCompletionFeedback(null);
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       primeAccessToken(token);
       flushBeforeComplete(lessonId);
       const updatedProgress = await completeLearningLesson(token, lessonId);
@@ -720,7 +682,7 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
     setReviewSuccessModalOpen(false);
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       const savedReview = await saveCourseReview(
         token,
         courseId,
@@ -829,40 +791,28 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
                           Chưa thể tải nội dung bài học
                         </p>
                         <p className="mt-1 text-sm text-[#667085]">{activeLessonError}</p>
+                        <button
+                          type="button"
+                          className="focus-ring mt-3 rounded-lg px-4 py-2 font-medium text-primary underline"
+                          onClick={() => {
+                            setActiveLessonError("");
+                            setLessonRetry((value) => value + 1);
+                          }}
+                        >
+                          Tải lại nội dung
+                        </button>
                       </div>
                     </div>
                   ) : currentLessonContent?.lessonType === "VIDEO" ? (
                     <article className="overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-sm">
-                      {activeLessonVideoUrl && !activeLessonError ? (
-                        <video
-                          key={activeLessonVideoUrl}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          src={activeLessonVideoUrl}
-                          aria-label={`Video bài học: ${currentLessonContent.title}`}
-                          onTimeUpdate={(event) => {
-                            trackVideoTimeUpdate(event.currentTarget.currentTime);
-                          }}
-                          onPlay={(event) => {
-                            trackVideoPlay(event.currentTarget.currentTime);
-                          }}
-                          onPause={trackVideoPause}
-                          onEnded={trackVideoEnded}
-                          className="aspect-video w-full bg-black"
-                        />
-                      ) : (
-                        <div
-                          role={activeLessonError ? "alert" : "status"}
-                          className="border-b border-[#e2e8f0] bg-[#f8fafc] px-5 py-7 text-center sm:px-7"
-                        >
-                          <div>
-                            <p className="text-sm text-[#667085]">
-                              {activeLessonError || "Đang tải video bài học…"}
-                            </p>
-                          </div>
-                        </div>
-                      )}
+                      <LessonVideoPlayer
+                        key={`${userId}.${currentLessonContent.id}`}
+                        lesson={currentLessonContent}
+                        completed={Boolean(
+                          progress?.completedLessonIds?.includes(currentLessonContent.id),
+                        )}
+                        telemetry={telemetry}
+                      />
                       <header className="border-t border-[#e2e8f0] px-4 py-3.5 sm:px-5">
                         <p className="text-xs font-semibold uppercase tracking-wide text-primary">
                           Video bài giảng
@@ -1054,8 +1004,7 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
                                 {section.lessons.map((lesson, lessonIndex) => {
                                   const selected = lesson.id === activeLesson?.id;
                                   const completed = Boolean(
-                                    progress?.completedLessonIds?.includes(lesson.id) ||
-                                    progress?.completed,
+                                    progress?.completedLessonIds?.includes(lesson.id),
                                   );
                                   const supported = ["TEXT", "VIDEO", "QUIZ"].includes(
                                     lesson.lessonType,
@@ -1065,7 +1014,21 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
                                       <button
                                         type="button"
                                         disabled={!supported}
-                                        onClick={() => setActiveLessonId(lesson.id)}
+                                        onClick={() => {
+                                          if (lesson.id !== activeLessonId) {
+                                            setActiveLessonError("");
+                                            setActiveLessonContent(null);
+                                            setActiveLessonId(lesson.id);
+                                          }
+                                          try {
+                                            window.sessionStorage.setItem(
+                                              activeLessonKey,
+                                              lesson.id,
+                                            );
+                                          } catch {
+                                            // Browsers can block storage even for a signed-in user.
+                                          }
+                                        }}
                                         aria-pressed={selected}
                                         className={cn(
                                           "focus-ring flex min-h-[72px] w-full items-center gap-2.5 px-4 py-3 text-left transition sm:px-5",
@@ -1330,8 +1293,7 @@ export function LearningCoursePage({ courseId }: { courseId: string }) {
                       ) : (
                         <span />
                       )}
-                      {progress?.completedLessonIds?.includes(currentLessonContent.id) ||
-                      progress?.completed ? (
+                      {progress?.completedLessonIds?.includes(currentLessonContent.id) ? (
                         <span className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#eaf7f3] px-4 text-sm font-semibold text-[#087a5b]">
                           <Check aria-hidden="true" className="h-4 w-4" />
                           Đã hoàn thành

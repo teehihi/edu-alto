@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { Check, ChevronDown, FileText, Plus, SlidersHorizontal, X } from "lucide-react";
 import { ApiClientError } from "@/lib/api";
 import { useAuthSession } from "@/lib/auth-session";
@@ -21,6 +22,7 @@ export function NotesView() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showEditor, setShowEditor] = useState(false);
@@ -30,26 +32,42 @@ export function NotesView() {
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
 
-  const loadNotes = useCallback(async () => {
+  const [revision, setRevision] = useState(0);
+
+  function reloadNotes() {
     setLoading(true);
-    setError("");
-    try {
-      const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-      const result = await fetchMyNotes(token);
-      setNotes(result.data);
-    } catch (reason) {
-      setError(
-        reason instanceof ApiClientError ? reason.message : "Không thể tải ghi chú lúc này.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [getAccessToken]);
+    setRevision((current) => current + 1);
+  }
 
   useEffect(() => {
+    let active = true;
+    async function loadNotes() {
+      try {
+        const token = await getAccessToken();
+        if (!active) return;
+        if (!token) {
+          setLoadError("Chưa thể xác thực phiên học. Vui lòng thử lại.");
+          return;
+        }
+        const result = await fetchMyNotes(token);
+        if (!active) return;
+        setLoadError("");
+        setNotes(result.data);
+      } catch (reason) {
+        if (active) {
+          setLoadError(
+            reason instanceof ApiClientError ? reason.message : "Không thể tải ghi chú lúc này.",
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
     void loadNotes();
-  }, [loadNotes]);
+    return () => {
+      active = false;
+    };
+  }, [getAccessToken, revision]);
 
   async function saveNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -61,8 +79,13 @@ export function NotesView() {
     setError("");
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-      const input = { title: title.trim(), content: body.trim() };
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
+      const existing = notes.find((note) => note.id === editingId);
+      const input = {
+        title: title.trim(),
+        content: body.trim(),
+        ...(existing ? { lessonId: existing.lessonId, videoSecond: existing.videoSecond } : {}),
+      };
       if (editingId) await updateLearningNote(token, editingId, input);
       else await createLearningNote(token, input);
       setTitle("");
@@ -72,7 +95,7 @@ export function NotesView() {
       setMessage(
         editingId ? "Ghi chú đã được cập nhật." : "Ghi chú đã được lưu trên tài khoản của bạn.",
       );
-      await loadNotes();
+      reloadNotes();
     } catch (reason) {
       setError(
         reason instanceof ApiClientError ? reason.message : "Không thể lưu ghi chú lúc này.",
@@ -86,7 +109,7 @@ export function NotesView() {
     setError("");
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      if (!token) throw new Error("Chưa thể xác thực phiên học. Vui lòng thử lại.");
       await deleteLearningNote(token, id);
       if (editingId === id) {
         setEditingId(null);
@@ -94,7 +117,7 @@ export function NotesView() {
         setTitle("");
         setBody("");
       }
-      await loadNotes();
+      reloadNotes();
     } catch (reason) {
       setError(
         reason instanceof ApiClientError ? reason.message : "Không thể xóa ghi chú lúc này.",
@@ -352,10 +375,25 @@ export function NotesView() {
       <section className="rounded-xl border border-[#e5ede9] bg-white p-5 md:p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Ghi chú gần đây</h2>
-          <span className="text-xs text-[#87928d]">{filteredNotes.length}</span>
+          {!loading && !loadError && (
+            <span className="text-xs text-[#87928d]">{filteredNotes.length}</span>
+          )}
         </div>
         {loading ? (
           <p className="mt-4 text-sm text-[#87928d]">Đang tải ghi chú…</p>
+        ) : loadError ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+            <p role="alert" className="text-rose-700">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              className="focus-ring rounded-md border border-primary px-3 py-1.5 font-semibold text-primary"
+              onClick={reloadNotes}
+            >
+              Tải lại ghi chú
+            </button>
+          </div>
         ) : filteredNotes.length ? (
           <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {filteredNotes.map((note) => (
@@ -393,6 +431,20 @@ export function NotesView() {
                 <p className="mt-2 flex-1 line-clamp-4 whitespace-pre-wrap text-[11px] leading-5 text-[#777]">
                   {note.content}
                 </p>
+                {note.lessonId ? (
+                  <Link
+                    href={`/learning/lessons/${encodeURIComponent(note.lessonId)}${
+                      note.videoSecond !== null ? `?t=${note.videoSecond}` : ""
+                    }`}
+                    className="focus-ring mt-2 inline-flex w-fit rounded text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    {note.videoSecond !== null
+                      ? `Mở bài học tại ${Math.floor(note.videoSecond / 60)
+                          .toString()
+                          .padStart(2, "0")}:${(note.videoSecond % 60).toString().padStart(2, "0")}`
+                      : "Mở bài học"}
+                  </Link>
+                ) : null}
                 <time className="mt-3 block border-t border-[#edf0f2] pt-2 text-center text-[10px] text-[#777]">
                   {new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(
                     new Date(note.updatedAt),

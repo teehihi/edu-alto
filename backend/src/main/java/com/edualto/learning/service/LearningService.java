@@ -27,16 +27,19 @@ public class LearningService {
     private final CertificateService certificates;
     private final LearningActivityService learningActivities;
     private final UserService users;
+    private final VideoCheckpointService videoCheckpoints;
 
     public LearningService(CourseLearningAccessService courses, EnrollmentService enrollments,
             LearningProgressRepository progress, CertificateService certificates,
-            LearningActivityService learningActivities, UserService users) {
+            LearningActivityService learningActivities, UserService users,
+            VideoCheckpointService videoCheckpoints) {
         this.courses = courses;
         this.enrollments = enrollments;
         this.progress = progress;
         this.certificates = certificates;
         this.learningActivities = learningActivities;
         this.users = users;
+        this.videoCheckpoints = videoCheckpoints;
     }
 
     @Transactional(readOnly = true)
@@ -52,6 +55,9 @@ public class LearningService {
         LearningLessonResponse lesson = courses.requirePublishedLesson(lessonId);
         UUID enrollmentId = enrollments.requireEnrollment(studentId, lesson.courseId());
         requireCompletableLesson(lesson);
+        if (lesson.lessonType() == LessonType.VIDEO) {
+            videoCheckpoints.requireCompleted(studentId, lesson);
+        }
         UUID progressId = UUID.randomUUID();
         int inserted = progress.completeIfAbsent(progressId, enrollmentId, lesson.courseId(), lesson.sectionId(), lesson.id());
         certificates.issueIfEligible(studentId, lesson.courseId());

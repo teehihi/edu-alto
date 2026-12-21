@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import { ApiClientError } from "@/lib/api";
 const getAccessToken = vi.fn().mockResolvedValue("test-token");
 const routerPushMock = vi.fn();
 const routerReplaceMock = vi.fn();
+let sessionLoading = false;
 let mockUser: { id: string; fullName: string; roles: string[] } | null = {
   id: "instructor-1",
   fullName: "Nguyễn Minh Anh",
@@ -98,7 +100,7 @@ vi.mock("@/components/layout/user-menu", () => ({
 vi.mock("@/lib/auth-session", () => ({
   useAuthSession: () => ({
     user: mockUser,
-    isLoading: false,
+    isLoading: sessionLoading,
     getAccessToken,
   }),
 }));
@@ -409,6 +411,7 @@ describe("LearningPortal student portal views", () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
     clearQueryClient();
+    sessionLoading = false;
     mockUser = {
       id: "student-1",
       fullName: "Trần Bảo Ngọc",
@@ -549,6 +552,51 @@ describe("LearningPortal student portal views", () => {
     expect(await screen.findByText("Đã gửi đánh giá thành công.")).toBeInTheDocument();
   });
 
+  it("waits for session recovery before loading private notes", async () => {
+    const student = mockUser;
+    const load = vi.spyOn(learningClient, "fetchMyNotes").mockResolvedValue({
+      data: [],
+      meta: { page: 0, size: 100, totalElements: 0, totalPages: 0 },
+    });
+    mockUser = null;
+    sessionLoading = true;
+
+    const view = render(<LearningPortal view="notes" />);
+    expect(screen.queryByRole("button", { name: "Thêm ghi chú" })).not.toBeInTheDocument();
+    expect(getAccessToken).not.toHaveBeenCalled();
+    expect(routerReplaceMock).not.toHaveBeenCalled();
+
+    mockUser = student;
+    sessionLoading = false;
+    view.rerender(<LearningPortal view="notes" />);
+    expect(await screen.findByText("Chưa có ghi chú")).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith("student-token");
+  });
+
+  it("offers to reload notes after a transient error without displaying an empty list", async () => {
+    const user = userEvent.setup();
+    const load = vi
+      .spyOn(learningClient, "fetchMyNotes")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        data: [],
+        meta: { page: 0, size: 100, totalElements: 0, totalPages: 0 },
+      });
+
+    render(
+      <StrictMode>
+        <LearningPortal view="notes" />
+      </StrictMode>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không thể tải ghi chú lúc này.");
+    expect(screen.queryByText("Chưa có ghi chú")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Tải lại ghi chú" }));
+    expect(await screen.findByText("Chưa có ghi chú")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("supports sort and scope filter on view=notes", async () => {
     const user = userEvent.setup();
     vi.spyOn(learningClient, "fetchMyNotes").mockResolvedValue({
@@ -578,6 +626,10 @@ describe("LearningPortal student portal views", () => {
     render(<LearningPortal view="notes" />);
 
     expect(await screen.findByText("Zustand State")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Mở bài học tại 00:45" })).toHaveAttribute(
+      "href",
+      "/learning/lessons/les-1?t=45",
+    );
     expect(screen.getByText("Alpha Checklist")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Lọc:/i }));
