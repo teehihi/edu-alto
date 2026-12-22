@@ -1,6 +1,8 @@
 package com.edualto.admin;
 
 import com.edualto.admin.service.ApprovalService;
+import com.edualto.admin.service.InstructorApprovalEmail;
+import org.springframework.context.ApplicationEventPublisher;
 import com.edualto.common.exception.BusinessException;
 import com.edualto.course.domain.Course;
 import com.edualto.course.domain.CourseStatus;
@@ -32,10 +34,11 @@ class ApprovalServiceTest {
     @Mock UserRepository users;
     @Mock CourseRepository courses;
     @Mock InstructorProfileRepository profiles;
+    @Mock ApplicationEventPublisher events;
     ApprovalService service;
     UUID admin = UUID.randomUUID();
 
-    @BeforeEach void setUp() { service = new ApprovalService(userService, users, courses, profiles); }
+    @BeforeEach void setUp() { service = new ApprovalService(userService, users, courses, profiles, events); }
 
     @Test void approveVerifiedInstructor() {
         User user = new User("Instructor", "a@example.com", "hash");
@@ -45,6 +48,7 @@ class ApprovalServiceTest {
         service.reviewInstructor(admin, user.getId(), true);
         assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
         verify(userService).requireActiveAdmin(admin);
+        verify(events).publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), true));
     }
 
     @Test void rejectInstructorIsVisibleAsRejected() {
@@ -54,6 +58,7 @@ class ApprovalServiceTest {
         when(users.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         service.reviewInstructor(admin, user.getId(), false);
         assertThat(user.getStatus()).isEqualTo(UserStatus.REJECTED);
+        verify(events).publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), false));
     }
 
     @Test void rejectPendingCourseRecordsRejection() {

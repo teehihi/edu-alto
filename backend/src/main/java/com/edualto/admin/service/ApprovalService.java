@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,12 +25,14 @@ public class ApprovalService {
     private final UserRepository users;
     private final CourseRepository courses;
     private final InstructorProfileRepository profiles;
+    private final ApplicationEventPublisher events;
 
-    public ApprovalService(UserService userService, UserRepository users, CourseRepository courses, InstructorProfileRepository profiles) {
+    public ApprovalService(UserService userService, UserRepository users, CourseRepository courses, InstructorProfileRepository profiles, ApplicationEventPublisher events) {
         this.userService = userService;
         this.users = users;
         this.courses = courses;
         this.profiles = profiles;
+        this.events = events;
     }
 
     public record InstructorRequest(UUID id, String name, String email, String expertise) {}
@@ -53,6 +56,7 @@ public class ApprovalService {
         if (approved) user.activate();
         else user.setStatus(UserStatus.REJECTED);
         users.save(user);
+        events.publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), approved));
     }
 
     @Transactional(readOnly = true)

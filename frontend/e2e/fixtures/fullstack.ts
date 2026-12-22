@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, request, test as base, type APIRequestContext, type Page } from "@playwright/test";
 
 export const fullstackApiUrl =
   process.env.PLAYWRIGHT_API_URL ??
@@ -113,6 +113,28 @@ export async function registerVerifiedAccount(
     `Xác thực OTP E2E (${email}) thất bại: HTTP ${verifyResponse.status()}`,
   ).toBeTruthy();
 
+  if (options.role === "INSTRUCTOR") {
+    await withAdminApi(async (adminApi, token) => {
+      const response = await adminApi.get(`${fullstackApiUrl}/admin/approvals/instructors`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(
+        response.ok(),
+        `Không thể tải danh sách giảng viên chờ duyệt: HTTP ${response.status()}`,
+      ).toBeTruthy();
+      const body = (await response.json()) as ApiEnvelope<{ id: string; email: string }[]>;
+      const instructor = body.data.find((item) => item.email === email);
+      expect(instructor, `Không tìm thấy giảng viên chờ duyệt ${email}`).toBeTruthy();
+      const approval = await adminApi.post(
+        `${fullstackApiUrl}/admin/approvals/instructors/${instructor!.id}/approve`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      expect(approval.ok(), `Duyệt giảng viên thất bại: HTTP ${approval.status()}`).toBeTruthy();
+    });
+  }
+
   const loginPayload = await loginViaApi(api, email, password);
   return {
     email,
@@ -139,6 +161,17 @@ export async function loginViaApi(
   const body = (await loginResponse.json()) as ApiEnvelope<AuthTokenPayload>;
   expect(body.data?.accessToken).toBeTruthy();
   return body.data;
+}
+
+async function withAdminApi(action: (api: APIRequestContext, token: string) => Promise<void>) {
+  const api = await request.newContext();
+  try {
+    const admin = await loginViaApi(api, e2eAdminEmail, e2eAdminPassword);
+    await action(api, admin.accessToken);
+  } finally {
+    await logoutViaApi(api);
+    await api.dispose();
+  }
 }
 
 export async function logoutViaApi(api: APIRequestContext): Promise<void> {
@@ -236,6 +269,18 @@ export async function createPublishedTextCourse(
     publishResponse.ok(),
     `Xuất bản khóa học thất bại: HTTP ${publishResponse.status()}`,
   ).toBeTruthy();
+
+  const submitted = (await publishResponse.json()) as ApiEnvelope<{ status: string }>;
+  expect(submitted.data.status).toBe("PENDING_APPROVAL");
+  await withAdminApi(async (adminApi, token) => {
+    const approval = await adminApi.post(
+      `${fullstackApiUrl}/admin/approvals/courses/${courseId}/approve`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(approval.ok(), `Duyệt khóa học thất bại: HTTP ${approval.status()}`).toBeTruthy();
+  });
 
   return {
     courseId,
