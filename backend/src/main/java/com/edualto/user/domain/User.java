@@ -38,6 +38,9 @@ public class User {
     @Column(nullable = false, length = 40)
     private UserStatus status;
 
+    @Column(name = "instructor_rejection_reason", length = 1000)
+    private String instructorRejectionReason;
+
     private Instant emailVerifiedAt;
 
     private Instant lastLoginAt;
@@ -105,6 +108,14 @@ public class User {
     public void awaitInstructorApproval() {
         this.status = UserStatus.PENDING_APPROVAL;
         this.emailVerifiedAt = Instant.now();
+    }
+
+    public void setInstructorRejectionReason(String reason) {
+        this.instructorRejectionReason = reason;
+    }
+
+    public String getInstructorRejectionReason() {
+        return instructorRejectionReason;
     }
 
     public void recordLogin() {

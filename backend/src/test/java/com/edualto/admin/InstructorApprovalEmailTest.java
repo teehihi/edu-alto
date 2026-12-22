@@ -9,6 +9,8 @@ import jakarta.mail.internet.MimeMessage;
 import java.util.Properties;
 import org.springframework.mail.javamail.JavaMailSender;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThat;
+import org.mockito.ArgumentCaptor;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -24,8 +26,22 @@ class InstructorApprovalEmailTest {
         when(provider.getIfAvailable()).thenReturn(sender);
         when(sender.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
         InstructorApprovalEmail listener = new InstructorApprovalEmail(provider, true, "no-reply@example.com", "EduAlto");
-        listener.send(new InstructorApprovalEmail.Decision("instructor@example.com", true));
+        listener.send(new InstructorApprovalEmail.Decision("instructor@example.com", true, null));
         verify(sender).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void rejectionEmailIncludesReason() throws Exception {
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
+        JavaMailSender sender = mock(JavaMailSender.class);
+        when(provider.getIfAvailable()).thenReturn(sender);
+        when(sender.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
+        InstructorApprovalEmail listener = new InstructorApprovalEmail(provider, true, "no-reply@example.com", "EduAlto");
+        listener.send(new InstructorApprovalEmail.Decision("instructor@example.com", false, "Thiếu thông tin"));
+        ArgumentCaptor<MimeMessage> message = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(message.capture());
+        assertThat(message.getValue().getContent().toString()).contains("Thiếu thông tin");
     }
 
     @Test
@@ -37,7 +53,7 @@ class InstructorApprovalEmailTest {
         doThrow(new MailSendException("unavailable")).when(sender).send(any(MimeMessage.class));
         when(sender.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
         InstructorApprovalEmail listener = new InstructorApprovalEmail(provider, true, "no-reply@example.com", "EduAlto");
-        assertThatCode(() -> listener.send(new InstructorApprovalEmail.Decision("instructor@example.com", false)))
+        assertThatCode(() -> listener.send(new InstructorApprovalEmail.Decision("instructor@example.com", false, "Thiếu thông tin")))
                 .doesNotThrowAnyException();
     }
 }

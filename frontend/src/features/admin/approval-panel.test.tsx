@@ -33,3 +33,24 @@ it("approves a pending course and refreshes the list", async () => {
   );
   expect(await screen.findByText("Không có yêu cầu chờ duyệt.")).toBeInTheDocument();
 });
+
+it("requires a reason when rejecting an instructor and sends it", async () => {
+  const user = userEvent.setup();
+  vi.mocked(apiRequest)
+    .mockResolvedValueOnce([{ id: "instructor-1", name: "Giảng viên", email: "gv@example.com" }])
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce([]);
+  render(<ApprovalPanel kind="instructors" />);
+  await user.click(await screen.findByRole("button", { name: "Từ chối" }));
+  const confirm = screen.getByRole("button", { name: "Xác nhận từ chối" });
+  expect(confirm).toBeDisabled();
+  await user.type(screen.getByLabelText("Lý do từ chối"), "Thiếu thông tin");
+  await user.click(confirm);
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith("/admin/approvals/instructors/instructor-1/reject", {
+      method: "POST",
+      accessToken: "token",
+      body: { reason: "Thiếu thông tin" },
+    }),
+  );
+});

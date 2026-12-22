@@ -27,6 +27,8 @@ export function ApprovalPanel({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
   const load = useCallback(async () => {
     try {
       const token = await getAccessToken();
@@ -55,7 +57,12 @@ export function ApprovalPanel({
       await apiRequest<void>(`/admin/approvals/${kind}/${id}/${action}`, {
         method: "POST",
         accessToken: token,
+        ...(kind === "instructors" && action === "reject"
+          ? { body: { reason: reason.trim() } }
+          : {}),
       });
+      setRejecting(null);
+      setReason("");
       await Promise.all([load(), onReviewed?.()]);
     } catch (cause) {
       setError(
@@ -111,11 +118,51 @@ export function ApprovalPanel({
                 size="sm"
                 variant="outline"
                 disabled={busy !== null}
-                onClick={() => void review(item.id, "reject")}
+                onClick={() => {
+                  if (kind === "instructors") {
+                    setRejecting(item.id);
+                    setReason("");
+                  } else void review(item.id, "reject");
+                }}
               >
                 Từ chối
               </Button>
             </div>
+            {kind === "instructors" && rejecting === item.id ? (
+              <div className="w-full space-y-2">
+                <label
+                  htmlFor={`rejection-${item.id}`}
+                  className="block text-sm font-medium text-heading"
+                >
+                  Lý do từ chối
+                </label>
+                <textarea
+                  id={`rejection-${item.id}`}
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  className="focus-ring w-full rounded-lg border border-slate-300 p-2 text-sm"
+                />
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={!reason.trim() || busy !== null}
+                    onClick={() => void review(item.id, "reject")}
+                  >
+                    Xác nhận từ chối
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => setRejecting(null)}
+                  >
+                    Hủy
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>

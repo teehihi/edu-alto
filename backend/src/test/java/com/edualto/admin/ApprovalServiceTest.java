@@ -45,10 +45,10 @@ class ApprovalServiceTest {
         user.addRole(new Role(RoleName.INSTRUCTOR, "Instructor"));
         user.awaitInstructorApproval();
         when(users.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
-        service.reviewInstructor(admin, user.getId(), true);
+        service.reviewInstructor(admin, user.getId(), true, null);
         assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
         verify(userService).requireActiveAdmin(admin);
-        verify(events).publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), true));
+        verify(events).publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), true, null));
     }
 
     @Test void rejectInstructorIsVisibleAsRejected() {
@@ -56,9 +56,21 @@ class ApprovalServiceTest {
         user.addRole(new Role(RoleName.INSTRUCTOR, "Instructor"));
         user.awaitInstructorApproval();
         when(users.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
-        service.reviewInstructor(admin, user.getId(), false);
+        service.reviewInstructor(admin, user.getId(), false, "Thiếu thông tin");
         assertThat(user.getStatus()).isEqualTo(UserStatus.REJECTED);
-        verify(events).publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), false));
+        assertThat(user.getInstructorRejectionReason()).isEqualTo("Thiếu thông tin");
+        verify(events).publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), false, "Thiếu thông tin"));
+    }
+
+    @Test void cannotRejectInstructorWithoutReason() {
+        User user = new User("Instructor", "pending@example.com", "hash");
+        user.addRole(new Role(RoleName.INSTRUCTOR, "Instructor"));
+        user.awaitInstructorApproval();
+        when(users.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        assertThatThrownBy(() -> service.reviewInstructor(admin, user.getId(), false, "   "))
+                .isInstanceOf(BusinessException.class);
+        assertThat(user.getStatus()).isEqualTo(UserStatus.PENDING_APPROVAL);
+        verify(users, never()).save(user);
     }
 
     @Test void rejectPendingCourseRecordsRejection() {

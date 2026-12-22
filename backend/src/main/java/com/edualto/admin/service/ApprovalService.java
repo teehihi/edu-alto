@@ -47,16 +47,20 @@ public class ApprovalService {
     }
 
     @Transactional
-    public void reviewInstructor(UUID adminId, UUID userId, boolean approved) {
+    public void reviewInstructor(UUID adminId, UUID userId, boolean approved, String reason) {
         userService.requireActiveAdmin(adminId);
         User user = users.findByIdForUpdate(userId).orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Không tìm thấy tài khoản"));
         if (user.getStatus() != UserStatus.PENDING_APPROVAL || user.getRoles().stream().noneMatch(role -> role.getName() == RoleName.INSTRUCTOR)) {
             throw new BusinessException(HttpStatus.CONFLICT, "INSTRUCTOR_NOT_PENDING", "Tài khoản không chờ phê duyệt");
         }
+        if (!approved && (reason == null || reason.isBlank() || reason.trim().length() > 1000)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "REJECTION_REASON_REQUIRED", "Vui lòng nhập lý do từ chối (tối đa 1000 ký tự).");
+        }
+        user.setInstructorRejectionReason(approved ? null : reason.trim());
         if (approved) user.activate();
         else user.setStatus(UserStatus.REJECTED);
         users.save(user);
-        events.publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), approved));
+        events.publishEvent(new InstructorApprovalEmail.Decision(user.getEmail(), approved, approved ? null : reason.trim()));
     }
 
     @Transactional(readOnly = true)

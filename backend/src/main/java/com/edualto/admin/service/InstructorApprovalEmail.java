@@ -15,7 +15,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 @Component
 public class InstructorApprovalEmail {
-    public record Decision(String email, boolean approved) {}
+    public record Decision(String email, boolean approved, String reason) {}
 
     private static final Logger log = LoggerFactory.getLogger(InstructorApprovalEmail.class);
     private final JavaMailSender sender;
@@ -45,7 +45,7 @@ public class InstructorApprovalEmail {
             helper.setSubject(decision.approved() ? "EduAlto - Tài khoản giảng viên đã được duyệt" : "EduAlto - Kết quả đăng ký giảng viên");
             helper.setText(decision.approved()
                 ? "Xin chào,\n\nTài khoản giảng viên của bạn đã được phê duyệt. Bạn có thể đăng nhập EduAlto để sử dụng các chức năng giảng dạy.\n\nTrân trọng,\nEduAlto"
-                : "Xin chào,\n\nYêu cầu đăng ký giảng viên của bạn chưa được phê duyệt. Vui lòng liên hệ quản trị viên EduAlto để được hỗ trợ.\n\nTrân trọng,\nEduAlto");
+                : "Xin chào,\n\nYêu cầu đăng ký giảng viên của bạn chưa được phê duyệt.\n\nLý do: " + decision.reason() + "\n\nVui lòng liên hệ quản trị viên EduAlto để được hỗ trợ.\n\nTrân trọng,\nEduAlto");
             sender.send(message);
         } catch (MessagingException | UnsupportedEncodingException | RuntimeException exception) {
             log.error("Gửi email thông báo kết quả duyệt giảng viên thất bại.", exception);

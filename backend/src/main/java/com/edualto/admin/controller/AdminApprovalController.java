@@ -1,6 +1,9 @@
 package com.edualto.admin.controller;
 
 import com.edualto.admin.service.ApprovalService;
+import com.edualto.admin.dto.RejectInstructorRequest;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.RequestBody;
 import com.edualto.common.api.ApiResponse;
 import com.edualto.common.security.AuthenticatedUser;
 import java.util.List;
@@ -26,12 +29,12 @@ public class AdminApprovalController {
 
     @PostMapping("/instructors/{id}/approve")
     public ApiResponse<Void> approveInstructor(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable UUID id) {
-        approvals.reviewInstructor(user.id(), id, true); return ApiResponse.ok();
+        approvals.reviewInstructor(user.id(), id, true, null); return ApiResponse.ok();
     }
 
     @PostMapping("/instructors/{id}/reject")
-    public ApiResponse<Void> rejectInstructor(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable UUID id) {
-        approvals.reviewInstructor(user.id(), id, false); return ApiResponse.ok();
+    public ApiResponse<Void> rejectInstructor(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable UUID id, @Valid @RequestBody RejectInstructorRequest request) {
+        approvals.reviewInstructor(user.id(), id, false, request.reason()); return ApiResponse.ok();
     }
 
     @GetMapping("/courses")
