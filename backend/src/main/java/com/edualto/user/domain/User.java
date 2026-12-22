@@ -102,6 +102,11 @@ public class User {
         this.emailVerifiedAt = Instant.now();
     }
 
+    public void awaitInstructorApproval() {
+        this.status = UserStatus.PENDING_APPROVAL;
+        this.emailVerifiedAt = Instant.now();
+    }
+
     public void recordLogin() {
         this.lastLoginAt = Instant.now();
     }

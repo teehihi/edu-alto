@@ -172,6 +172,12 @@ class CourseStructureIntegrationTest extends AbstractIntegrationTest {
                         .content(objectMapper.writeValueAsString(verifyRequest)))
                 .andExpect(status().isOk());
 
+        if ("INSTRUCTOR".equals(role)) {
+            User approved = userRepository.findByEmail(email).orElseThrow();
+            approved.activate();
+            userRepository.save(approved);
+        }
+
         Map<String, String> loginRequest = Map.of("email", email, "password", "Pass123456");
         ResultActions loginResult = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

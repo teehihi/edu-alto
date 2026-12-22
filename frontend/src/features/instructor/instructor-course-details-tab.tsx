@@ -289,9 +289,9 @@ export function InstructorCourseDetailsTab() {
       setThumbnailFile(null);
       const published = await publishInstructorCourse(updated.id, accessToken);
       setCourse(published);
-      setSuccess("Khóa học đã được xuất bản.");
+      setSuccess("Khóa học đã được gửi để quản trị viên phê duyệt.");
     } catch (cause) {
-      setError(getCourseActionError(cause, "Không thể xuất bản khóa học. Vui lòng thử lại."));
+      setError(getCourseActionError(cause, "Không thể gửi duyệt khóa học. Vui lòng thử lại."));
     } finally {
       setPublishing(false);
     }
@@ -323,15 +323,17 @@ export function InstructorCourseDetailsTab() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || course.status === "PENDING_APPROVAL"}
             className="focus-ring inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-800 transition hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? (
               <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
             ) : null}
-            {course.status === "DRAFT" ? "Lưu bản nháp" : "Lưu thay đổi"}
+            {course.status === "DRAFT" || course.status === "REJECTED"
+              ? "Lưu bản nháp"
+              : "Lưu thay đổi"}
           </button>
-          {course.status === "DRAFT" ? (
+          {course.status === "DRAFT" || course.status === "REJECTED" ? (
             <button
               type="button"
               onClick={() => void handlePublish()}
@@ -341,11 +343,17 @@ export function InstructorCourseDetailsTab() {
               {publishing ? (
                 <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
               ) : null}
-              Xuất bản
+              Gửi duyệt
             </button>
           ) : null}
         </div>
       </header>
+
+      {course.status === "PENDING_APPROVAL" ? (
+        <p role="status" className="text-sm text-muted">
+          Khóa học đang chờ phê duyệt và tạm thời không thể chỉnh sửa.
+        </p>
+      ) : null}
 
       {error ? (
         <p

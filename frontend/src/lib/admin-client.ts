@@ -41,7 +41,13 @@ export type AdminUserItem = {
   id: string;
   fullName: string;
   email: string;
-  status: "ACTIVE" | "PENDING_VERIFICATION" | "LOCKED" | "DISABLED";
+  status:
+    | "ACTIVE"
+    | "PENDING_VERIFICATION"
+    | "PENDING_APPROVAL"
+    | "REJECTED"
+    | "LOCKED"
+    | "DISABLED";
   roles: ("ADMIN" | "INSTRUCTOR" | "STUDENT")[];
   createdAt: string;
   enrolledCoursesCount: number;

@@ -1,6 +1,11 @@
 import { apiPageRequest, apiRequest } from "@/lib/api";
 
-export type InstructorCourseStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
+export type InstructorCourseStatus =
+  | "DRAFT"
+  | "PENDING_APPROVAL"
+  | "REJECTED"
+  | "PUBLISHED"
+  | "ARCHIVED";
 
 export type InstructorCourse = {
   id: string;

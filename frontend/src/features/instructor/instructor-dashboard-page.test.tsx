@@ -180,7 +180,7 @@ describe("InstructorDashboardPage course management", () => {
     await waitFor(() => expect(archiveSpy).toHaveBeenCalledWith(course.id, "token"));
   });
 
-  it("publishes a draft only after confirmation and refreshes course status", async () => {
+  it("submits a draft for approval after confirmation", async () => {
     const user = userEvent.setup();
     vi.mocked(fetchInstructorCourses)
       .mockResolvedValueOnce({
@@ -188,23 +188,23 @@ describe("InstructorDashboardPage course management", () => {
         meta: { page: 0, size: 100, totalElements: 1, totalPages: 1 },
       })
       .mockResolvedValue({
-        data: [{ ...course, status: "PUBLISHED" }],
+        data: [{ ...course, status: "PENDING_APPROVAL" }],
         meta: { page: 0, size: 100, totalElements: 1, totalPages: 1 },
       });
     const publishSpy = vi.mocked(publishInstructorCourse).mockResolvedValue({
       ...course,
-      status: "PUBLISHED",
+      status: "PENDING_APPROVAL",
     });
 
     render(<InstructorDashboardPage />);
     await user.click(
       await screen.findByRole("button", { name: `Tùy chọn khóa học ${course.title}` }),
     );
-    await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Xuất bản" }));
+    await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Gửi duyệt" }));
     expect(publishSpy).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("hiển thị công khai");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("kiểm duyệt");
     await user.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Xuất bản khóa học" }),
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Gửi duyệt khóa học" }),
     );
 
     await waitFor(() => expect(publishSpy).toHaveBeenCalledWith(course.id, "token"));
@@ -213,8 +213,8 @@ describe("InstructorDashboardPage course management", () => {
       await screen.findByRole("button", { name: `Tùy chọn khóa học ${course.title}` }),
     );
     const menu = within(screen.getByRole("menu"));
-    expect(menu.getByRole("menuitem", { name: "Lưu trữ" })).toBeInTheDocument();
-    expect(menu.queryByRole("menuitem", { name: "Xuất bản" })).not.toBeInTheDocument();
+    expect(menu.queryByRole("menuitem", { name: "Lưu trữ" })).not.toBeInTheDocument();
+    expect(menu.queryByRole("menuitem", { name: "Gửi duyệt" })).not.toBeInTheDocument();
     expect(menu.queryByRole("menuitem", { name: "Xóa bản nháp" })).not.toBeInTheDocument();
   });
 
@@ -230,9 +230,9 @@ describe("InstructorDashboardPage course management", () => {
     await user.click(
       await screen.findByRole("button", { name: `Tùy chọn khóa học ${course.title}` }),
     );
-    await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Xuất bản" }));
+    await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Gửi duyệt" }));
     await user.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Xuất bản khóa học" }),
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Gửi duyệt khóa học" }),
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Vui lòng bổ sung mô tả khóa học");

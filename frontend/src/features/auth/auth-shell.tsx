@@ -229,7 +229,15 @@ export function OtpInput({ value, onChange, disabled, error, autoFocus = true }:
   );
 }
 
-export function OtpSuccessModal({ open, seconds = 3 }: { open: boolean; seconds?: number }) {
+export function OtpSuccessModal({
+  open,
+  seconds = 3,
+  message,
+}: {
+  open: boolean;
+  seconds?: number;
+  message?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -271,6 +279,12 @@ export function OtpSuccessModal({ open, seconds = 3 }: { open: boolean; seconds?
         id="otp-success-description"
         className="mx-auto mt-2.5 max-w-[280px] text-xs leading-5 text-[#1A535C] sm:text-sm"
       >
+        {message ? (
+          <>
+            {message}
+            <br />
+          </>
+        ) : null}
         Bạn sẽ được chuyển đến trang đăng nhập sau {seconds} giây nữa!
       </p>
       <Link

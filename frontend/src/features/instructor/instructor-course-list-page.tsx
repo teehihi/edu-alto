@@ -43,12 +43,16 @@ import {
 
 const statusCopy: Record<InstructorCourseStatus, string> = {
   DRAFT: "Bản nháp",
+  PENDING_APPROVAL: "Chờ phê duyệt",
+  REJECTED: "Bị từ chối",
   PUBLISHED: "Đang xuất bản",
   ARCHIVED: "Đã lưu trữ",
 };
 
 const statusStyle: Record<InstructorCourseStatus, string> = {
   DRAFT: "bg-amber-50 text-amber-800 ring-amber-200",
+  PENDING_APPROVAL: "bg-blue-50 text-blue-800 ring-blue-200",
+  REJECTED: "bg-rose-50 text-rose-800 ring-rose-200",
   PUBLISHED: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   ARCHIVED: "bg-slate-100 text-slate-700 ring-slate-200",
 };
@@ -220,10 +224,12 @@ function CourseCard({
                 )}
                 {duplicateLoading ? "Đang nhân bản..." : "Nhân bản thông tin"}
               </button>
-              {course.status === "DRAFT" || course.status === "PUBLISHED" ? (
+              {course.status === "DRAFT" ||
+              course.status === "REJECTED" ||
+              course.status === "PUBLISHED" ? (
                 <div role="separator" className="my-1.5 border-t border-slate-100" />
               ) : null}
-              {course.status === "DRAFT" ? (
+              {course.status === "DRAFT" || course.status === "REJECTED" ? (
                 <button
                   type="button"
                   role="menuitem"

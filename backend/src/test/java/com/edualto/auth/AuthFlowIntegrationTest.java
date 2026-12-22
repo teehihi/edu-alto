@@ -280,6 +280,13 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
         )).andExpect(status().isOk());
 
         verifyEmail("teacher@example.com");
+        assertThat(userRepository.findByEmail("teacher@example.com").orElseThrow().getStatus())
+                .isEqualTo(UserStatus.PENDING_APPROVAL);
+        postJson("/api/v1/auth/login", Map.of("email", "teacher@example.com", "password", "Password1"))
+                .andExpect(status().isForbidden());
+        User approvedInstructor = userRepository.findByEmail("teacher@example.com").orElseThrow();
+        approvedInstructor.activate();
+        userRepository.save(approvedInstructor);
 
         String token = login("teacher@example.com", "Password1").get("data").get("accessToken").asText();
 

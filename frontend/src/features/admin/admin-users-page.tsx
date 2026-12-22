@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ApprovalPanel } from "@/features/admin/approval-panel";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAuth } from "@/features/auth/auth-client";
 import {
@@ -60,6 +61,12 @@ const statusBadges: Record<string, { label: string; className: string; icon: typ
       className: "text-emerald-700 bg-emerald-50 border-emerald-200",
       icon: CheckCircle,
     },
+    PENDING_APPROVAL: {
+      label: "Chờ phê duyệt",
+      className: "bg-blue-50 text-blue-700",
+      icon: Clock,
+    },
+    REJECTED: { label: "Bị từ chối", className: "bg-rose-50 text-rose-700", icon: UserX },
     PENDING_VERIFICATION: {
       label: "Chờ kích hoạt",
       className: "text-amber-700 bg-amber-50 border-amber-200",
@@ -131,6 +138,7 @@ export function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
+      <ApprovalPanel kind="instructors" onReviewed={loadUsers} />
       {/* Toast Alert */}
       {toastMessage && (
         <div

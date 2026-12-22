@@ -100,6 +100,10 @@ public class AuthService {
         }
         requirePendingVerification(user);
         otpService.verifyEmailOtp(user, request.otp());
+        if (user.getRoles().stream().anyMatch(role -> role.getName() == RoleName.INSTRUCTOR)) {
+            user.awaitInstructorApproval();
+            return new AuthMessageResponse("Xác thực email thành công. Tài khoản giảng viên đang chờ quản trị viên phê duyệt.");
+        }
         user.activate();
         return new AuthMessageResponse("Xác thực email thành công.");
     }
@@ -128,6 +132,12 @@ public class AuthService {
         }
         if (user.getStatus() == UserStatus.PENDING_VERIFICATION) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_NOT_VERIFIED", "Tài khoản chưa được xác thực. Vui lòng kiểm tra email hoặc yêu cầu gửi lại mã OTP.");
+        }
+        if (user.getStatus() == UserStatus.PENDING_APPROVAL) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_PENDING_APPROVAL", "Tài khoản giảng viên đang chờ quản trị viên phê duyệt.");
+        }
+        if (user.getStatus() == UserStatus.REJECTED) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_REJECTED", "Đăng ký giảng viên chưa được phê duyệt. Vui lòng liên hệ quản trị viên.");
         }
         if (user.getStatus() != UserStatus.ACTIVE) {
             throw invalidCredentials();

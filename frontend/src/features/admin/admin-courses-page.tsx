@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Eye, FileText, Plus, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ApprovalPanel } from "@/features/admin/approval-panel";
 import { fetchPublicCourses } from "@/lib/course-client";
 import type { CourseListItem } from "@/types/course";
 
@@ -66,6 +67,7 @@ export function AdminCoursesPage() {
 
   return (
     <div className="space-y-6">
+      <ApprovalPanel kind="courses" onReviewed={loadAllCourses} />
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200/80 pb-4">
         <div>

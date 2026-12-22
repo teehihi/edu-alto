@@ -100,6 +100,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception exception, HttpServletRequest request) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause.getMessage() != null && cause.getMessage().contains("COURSE_PENDING_APPROVAL_LOCK")) {
+                ErrorResponse response = ErrorResponse.of("COURSE_PENDING_APPROVAL", "Không thể sửa khóa học đang chờ phê duyệt.", List.of(), request.getRequestURI());
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+            }
+        }
         log.error("Unhandled API exception at {}", request.getRequestURI(), exception);
         ErrorResponse response = ErrorResponse.of(
                 "INTERNAL_SERVER_ERROR",

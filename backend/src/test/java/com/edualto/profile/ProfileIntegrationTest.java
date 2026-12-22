@@ -110,6 +110,12 @@ class ProfileIntegrationTest extends AbstractIntegrationTest {
         postJson("/api/v1/auth/verify-email", Map.of("email", email, "otp", "123456"))
                 .andExpect(status().isOk());
 
+        if ("INSTRUCTOR".equals(role)) {
+            User approved = userRepository.findByEmail(email).orElseThrow();
+            approved.activate();
+            userRepository.save(approved);
+        }
+
         String response = postJson("/api/v1/auth/login", Map.of("email", email, "password", password))
                 .andExpect(status().isOk())
                 .andReturn()

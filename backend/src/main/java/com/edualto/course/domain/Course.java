@@ -173,6 +173,14 @@ public class Course {
         this.thumbnailKey = thumbnailKey;
     }
 
+    public void requestApproval() {
+        this.status = CourseStatus.PENDING_APPROVAL;
+    }
+
+    public void rejectApproval() {
+        this.status = CourseStatus.REJECTED;
+    }
+
     public void publish() {
         this.status = CourseStatus.PUBLISHED;
         if (this.publishedAt == null) {
