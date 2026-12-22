@@ -4,6 +4,11 @@ import com.edualto.auth.domain.EmailOtp;
 import com.edualto.auth.domain.OtpPurpose;
 import com.edualto.auth.repository.EmailOtpRepository;
 import com.edualto.auth.repository.RefreshTokenRepository;
+import com.edualto.admin.service.ApprovalService;
+import com.edualto.course.domain.Section;
+import com.edualto.user.domain.Role;
+import com.edualto.user.domain.RoleName;
+import com.edualto.user.repository.RoleRepository;
 import com.edualto.course.domain.CourseLevel;
 import com.edualto.course.domain.CourseStatus;
 import com.edualto.course.domain.Lesson;
@@ -85,6 +90,12 @@ class CourseIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private LessonRepository lessonRepository;
 
+    @Autowired
+    private ApprovalService approvalService;
+
+    @Autowired
+    private RoleRepository roleRepository;
+
     @MockitoBean
     private StorageService storageService;
 
@@ -141,6 +152,12 @@ class CourseIntegrationTest extends AbstractIntegrationTest {
         postJson("/api/v1/auth/verify-email", Map.of("email", email, "otp", "123456"))
                 .andExpect(status().isOk());
 
+        if ("INSTRUCTOR".equals(role)) {
+            User approved = userRepository.findByEmail(email).orElseThrow();
+            approved.activate();
+            userRepository.save(approved);
+        }
+
         String response = postJson("/api/v1/auth/login", Map.of("email", email, "password", password))
                 .andExpect(status().isOk())
                 .andReturn()
@@ -149,6 +166,33 @@ class CourseIntegrationTest extends AbstractIntegrationTest {
 
         JsonNode root = objectMapper.readTree(response);
         return root.get("data").get("accessToken").asText();
+    }
+
+    @Test
+    void courseMustBeSubmittedAndReviewedBeforePublication() throws Exception {
+        String token = registerAndLogin("Giảng viên", "review@example.com", "Pass123456", "INSTRUCTOR", null, "Lập trình", null);
+        String response = postJsonAuth("/api/v1/instructor/courses", Map.of("title", "Khóa học duyệt", "description", "Mô tả khóa học"), token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        UUID courseId = UUID.fromString(objectMapper.readTree(response).get("data").get("id").asText());
+        postJsonAuth("/api/v1/instructor/courses/" + courseId + "/publish", Map.of(), token)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("COURSE_CURRICULUM_REQUIRED"));
+        UUID sectionId = UUID.randomUUID();
+        sectionRepository.save(new Section(sectionId, courseId, "Chương 1", "Giới thiệu", 1));
+        lessonRepository.save(new Lesson(UUID.randomUUID(), sectionId, "Bài 1", "bai-1", null, "Nội dung", LessonType.TEXT, 1, 60, false, null, LessonStatus.DRAFT));
+        postJsonAuth("/api/v1/instructor/courses/" + courseId + "/publish", Map.of(), token)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PENDING_APPROVAL"));
+        putJsonAuth("/api/v1/instructor/courses/" + courseId, Map.of("title", "Thay đổi", "description", "Mô tả"), token)
+                .andExpect(status().isConflict());
+        putJsonAuth("/api/v1/instructor/courses/" + courseId + "/sections/" + sectionId,
+                Map.of("title", "Chương thay đổi", "description", "Mô tả"), token)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("COURSE_PENDING_APPROVAL"));
+        Role adminRole = roleRepository.findByName(RoleName.ADMIN).orElseGet(() -> roleRepository.save(new Role(RoleName.ADMIN, "Admin")));
+        User admin = new User("Admin", "review-admin@example.com", "hash");
+        admin.addRole(adminRole);
+        admin.activate();
+        userRepository.save(admin);
+        approvalService.reviewCourse(admin.getId(), courseId, true);
+        assertThat(courseRepository.findById(courseId).orElseThrow().getStatus()).isEqualTo(CourseStatus.PUBLISHED);
     }
 
     @Test
@@ -225,11 +269,10 @@ class CourseIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.subtitleLanguages[0]").value("vi"))
                 .andExpect(jsonPath("$.data.subtitleLanguages").isArray());
 
-        // 5. Publish Course
-        postJsonAuth("/api/v1/instructor/courses/" + courseId + "/publish", Map.of(), instructorToken)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("PUBLISHED"))
-                .andExpect(jsonPath("$.data.publishedAt").isNotEmpty());
+        // Existing published-course fixture for curriculum and catalog behavior.
+        var publishedFixture = courseRepository.findById(UUID.fromString(courseId)).orElseThrow();
+        publishedFixture.publish();
+        courseRepository.save(publishedFixture);
 
         String sectionResponse = postJsonAuth(
                 "/api/v1/instructor/courses/" + courseId + "/sections",
@@ -482,8 +525,9 @@ class CourseIntegrationTest extends AbstractIntegrationTest {
                 "description", "Cần lưu lịch sử học tập"
         ), instructorToken).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String publishedId = objectMapper.readTree(publishedResponse).get("data").get("id").asText();
-        postJsonAuth("/api/v1/instructor/courses/" + publishedId + "/publish", Map.of(), instructorToken)
-                .andExpect(status().isOk());
+        var publishedFixture = courseRepository.findById(UUID.fromString(publishedId)).orElseThrow();
+        publishedFixture.publish();
+        courseRepository.save(publishedFixture);
         mockMvc.perform(delete("/api/v1/instructor/courses/" + publishedId)
                         .header("Authorization", "Bearer " + instructorToken))
                 .andExpect(status().isConflict())

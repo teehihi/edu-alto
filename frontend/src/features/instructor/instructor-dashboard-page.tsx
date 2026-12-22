@@ -44,12 +44,16 @@ import {
 
 const statusCopy: Record<InstructorCourseStatus, string> = {
   DRAFT: "Bản nháp",
+  PENDING_APPROVAL: "Chờ phê duyệt",
+  REJECTED: "Bị từ chối",
   PUBLISHED: "Đang xuất bản",
   ARCHIVED: "Đã lưu trữ",
 };
 
 const statusStyle: Record<InstructorCourseStatus, string> = {
   DRAFT: "bg-amber-50 text-amber-800 ring-amber-200",
+  PENDING_APPROVAL: "bg-blue-50 text-blue-800 ring-blue-200",
+  REJECTED: "bg-rose-50 text-rose-800 ring-rose-200",
   PUBLISHED: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   ARCHIVED: "bg-slate-100 text-slate-700 ring-slate-200",
 };
@@ -142,7 +146,7 @@ function CourseCard({
               >
                 Chỉnh sửa
               </button>
-              {course.status === "DRAFT" ? (
+              {course.status === "DRAFT" || course.status === "REJECTED" ? (
                 <>
                   <button
                     type="button"
@@ -153,7 +157,7 @@ function CourseCard({
                     }}
                     className="focus-ring flex min-h-9 w-full items-center rounded px-2 text-left text-sm text-slate-700 hover:bg-slate-50"
                   >
-                    Xuất bản
+                    Gửi duyệt
                   </button>
                   <button
                     type="button"
@@ -1073,11 +1077,11 @@ export function InstructorDashboardPage() {
             className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6"
           >
             <h2 id="publish-course-title" className="text-lg font-semibold text-heading">
-              Xuất bản khóa học?
+              Gửi khóa học để phê duyệt?
             </h2>
             <p className="mt-2 text-sm leading-6 text-muted">
-              “{publishTarget.title}” sẽ hiển thị công khai để học viên tìm và đăng ký. Kiểm tra lại
-              mô tả, giá và nội dung trước khi tiếp tục.
+              “{publishTarget.title}” sẽ được gửi đến quản trị viên để kiểm duyệt. Kiểm tra lại mô
+              tả, giá và nội dung trước khi tiếp tục.
             </p>
             {publishError ? (
               <p
@@ -1101,7 +1105,7 @@ export function InstructorDashboardPage() {
                 loading={publishLoading}
                 onClick={() => void requestPublishCourse()}
               >
-                Xuất bản khóa học
+                Gửi duyệt khóa học
               </Button>
             </div>
           </section>

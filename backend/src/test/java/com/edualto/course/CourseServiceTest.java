@@ -4,6 +4,10 @@ import com.edualto.common.exception.BusinessException;
 import com.edualto.course.domain.Course;
 import com.edualto.course.domain.CourseLevel;
 import com.edualto.course.domain.CourseStatus;
+import com.edualto.course.domain.Section;
+import com.edualto.course.domain.Lesson;
+import com.edualto.course.repository.SectionRepository;
+import com.edualto.course.repository.LessonRepository;
 import com.edualto.course.dto.CourseDetailResponse;
 import com.edualto.course.dto.CourseThumbnailUploadUrlRequest;
 import com.edualto.course.dto.CreateCourseRequest;
@@ -38,12 +42,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 
 @ExtendWith(MockitoExtension.class)
 class CourseServiceTest {
 
     @Mock
     private CourseRepository courseRepository;
+
+    @Mock
+    private SectionRepository sectionRepository;
+
+    @Mock
+    private LessonRepository lessonRepository;
 
     @Mock
     private UserRepository userRepository;
@@ -163,7 +174,7 @@ class CourseServiceTest {
     }
 
     @Test
-    void publishCourseSetsStatusAndPublishedAt() {
+    void submitCourseSetsPendingApproval() {
         Course course = new Course(
                 UUID.randomUUID(),
                 instructorId,
@@ -178,13 +189,18 @@ class CourseServiceTest {
                 null
         );
 
-        when(courseRepository.findById(course.getId())).thenReturn(Optional.of(course));
+        when(courseRepository.findByIdForUpdate(course.getId())).thenReturn(Optional.of(course));
         when(courseRepository.save(any(Course.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
+        Section section = mock(Section.class);
+        UUID sectionId = UUID.randomUUID();
+        when(section.getId()).thenReturn(sectionId);
+        when(sectionRepository.findAllByCourseIdOrderByPositionAsc(course.getId())).thenReturn(List.of(section));
+        when(lessonRepository.findAllBySectionIdInOrderByPositionAsc(List.of(sectionId))).thenReturn(List.of(mock(Lesson.class)));
         InstructorCourseResponse response = courseService.publishCourse(instructorId, course.getId());
 
-        assertThat(response.status()).isEqualTo(CourseStatus.PUBLISHED);
-        assertThat(response.publishedAt()).isNotNull();
+        assertThat(response.status()).isEqualTo(CourseStatus.PENDING_APPROVAL);
+        assertThat(response.publishedAt()).isNull();
     }
 
     @Test
@@ -204,7 +220,7 @@ class CourseServiceTest {
                 null
         );
 
-        when(courseRepository.findById(course.getId())).thenReturn(Optional.of(course));
+        when(courseRepository.findByIdForUpdate(course.getId())).thenReturn(Optional.of(course));
 
         assertThatThrownBy(() -> courseService.publishCourse(otherInstructorId, course.getId()))
                 .isInstanceOf(BusinessException.class)

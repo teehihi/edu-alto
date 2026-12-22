@@ -261,7 +261,14 @@ public class CourseService {
     })
     @Transactional
     public InstructorCourseResponse updateCourse(UUID instructorId, UUID courseId, UpdateCourseRequest request) {
-        Course course = getCourseAndCheckOwnership(instructorId, courseId);
+        Course course = courseRepository.findByIdForUpdate(courseId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Không tìm thấy khóa học"));
+        if (!course.getInstructorId().equals(instructorId)) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "UNAUTHORIZED_COURSE_ACCESS", "Bạn không có quyền thao tác trên khóa học này");
+        }
+        if (course.getStatus() == CourseStatus.PENDING_APPROVAL) {
+            throw new BusinessException(HttpStatus.CONFLICT, "COURSE_PENDING_APPROVAL", "Không thể sửa khóa học đang chờ phê duyệt.");
+        }
         validateCoursePrices(request.price(), request.originalPrice());
 
         String targetSlug = course.getSlug();
@@ -307,7 +314,11 @@ public class CourseService {
     })
     @Transactional
     public InstructorCourseResponse publishCourse(UUID instructorId, UUID courseId) {
-        Course course = getCourseAndCheckOwnership(instructorId, courseId);
+        Course course = courseRepository.findByIdForUpdate(courseId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "COURSE_NOT_FOUND", "Không tìm thấy khóa học"));
+        if (!course.getInstructorId().equals(instructorId)) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "UNAUTHORIZED_COURSE_ACCESS", "Bạn không có quyền thao tác trên khóa học này");
+        }
 
         if (course.getTitle() == null || course.getTitle().isBlank()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_COURSE_DATA", "Khóa học phải có tiêu đề trước khi xuất bản");
@@ -319,7 +330,15 @@ public class CourseService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_COURSE_PRICE", "Giá khóa học không hợp lệ");
         }
 
-        course.publish();
+        if (course.getStatus() != CourseStatus.DRAFT && course.getStatus() != CourseStatus.REJECTED) {
+            throw new BusinessException(HttpStatus.CONFLICT, "COURSE_NOT_DRAFT", "Chỉ có thể gửi duyệt khóa học bản nháp.");
+        }
+        List<UUID> sectionIds = sectionRepository.findAllByCourseIdOrderByPositionAsc(courseId).stream()
+                .map(section -> section.getId()).toList();
+        if (sectionIds.isEmpty() || lessonRepository.findAllBySectionIdInOrderByPositionAsc(sectionIds).isEmpty()) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "COURSE_CURRICULUM_REQUIRED", "Khóa học cần ít nhất một chương và một bài học trước khi gửi duyệt.");
+        }
+        course.requestApproval();
         course = courseRepository.save(course);
         return toInstructorCourseResponse(course);
     }
@@ -332,6 +351,9 @@ public class CourseService {
     @Transactional
     public InstructorCourseResponse archiveCourse(UUID instructorId, UUID courseId) {
         Course course = getCourseAndCheckOwnership(instructorId, courseId);
+        if (course.getStatus() == CourseStatus.PENDING_APPROVAL) {
+            throw new BusinessException(HttpStatus.CONFLICT, "COURSE_PENDING_APPROVAL", "Không thể lưu trữ khóa học đang chờ phê duyệt.");
+        }
         course.archive();
         course = courseRepository.save(course);
         return toInstructorCourseResponse(course);
@@ -345,7 +367,7 @@ public class CourseService {
     @Transactional
     public void deleteDraftCourse(UUID instructorId, UUID courseId) {
         Course course = getCourseAndCheckOwnership(instructorId, courseId);
-        if (course.getStatus() != CourseStatus.DRAFT) {
+        if (course.getStatus() != CourseStatus.DRAFT && course.getStatus() != CourseStatus.REJECTED) {
             throw new BusinessException(
                     HttpStatus.CONFLICT,
                     "COURSE_CANNOT_BE_DELETED",

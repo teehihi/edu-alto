@@ -35,6 +35,7 @@ export function VerifyEmailPage() {
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
   const [editingEmail, setEditingEmail] = useState(!validInitialEmail);
   const [seconds, setSeconds] = useState(3);
   const hasRedirectedRef = useRef(false);
@@ -103,7 +104,8 @@ export function VerifyEmailPage() {
 
     setSubmitting(true);
     try {
-      await verifyEmail({ email: email.trim(), otp });
+      const result = await verifyEmail({ email: email.trim(), otp });
+      setSuccessMessage(result.message);
       setShowSuccessModal(true);
     } catch (error) {
       setStatus({
@@ -147,7 +149,7 @@ export function VerifyEmailPage() {
 
   return (
     <main className="relative flex min-h-[100dvh] h-[100dvh] w-full flex-col items-center justify-center overflow-y-auto bg-white px-4 py-4 sm:px-6 sm:py-6">
-      <OtpSuccessModal open={showSuccessModal} seconds={seconds} />
+      <OtpSuccessModal open={showSuccessModal} seconds={seconds} message={successMessage} />
       <form
         className="mx-auto flex w-full max-w-[520px] flex-col items-center justify-center text-center my-auto animate-page"
         noValidate
