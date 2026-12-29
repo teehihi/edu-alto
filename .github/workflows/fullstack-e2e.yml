@@ -1,11 +1,8 @@
 name: Full-stack E2E
 
 on:
-  push:
+  pull_request:
     branches: [main]
-  schedule:
-    # 19:00 UTC = 02:00 Asia/Ho_Chi_Minh next day
-    - cron: "0 19 * * *"
   workflow_dispatch:
 
 permissions:
