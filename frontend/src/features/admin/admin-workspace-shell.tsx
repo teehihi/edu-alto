@@ -347,6 +347,7 @@ export function AdminWorkspaceShell({ children }: { children: ReactNode }) {
   if (pathname.startsWith("/admin/payments")) activeSection = "payments";
   else if (pathname.startsWith("/admin/courses")) activeSection = "courses";
   else if (pathname.startsWith("/admin/users")) activeSection = "users";
+  else if (pathname.startsWith("/admin/roles")) activeSection = "roles";
   else if (pathname.startsWith("/admin/analytics")) activeSection = "analytics";
 
   if (loading) {

@@ -424,8 +424,6 @@ export function CourseDetailPage(props: { slug: string }) {
 function CourseDetailPageInner({ slug }: { slug: string }) {
   const router = useRouter();
   const { user, isLoading: isAuthLoading, getAccessToken } = useAuthSession();
-  const isInstructor =
-    user?.roles.some((role) => role === "INSTRUCTOR" || role === "ROLE_INSTRUCTOR") ?? false;
   const [activeSection, setActiveSection] = useState("description");
   const [copied, setCopied] = useState(false);
   const [buyingNow, setBuyingNow] = useState(false);
@@ -453,6 +451,10 @@ function CourseDetailPageInner({ slug }: { slug: string }) {
     queryKey: ["course", slug],
     queryFn: () => fetchPublicCourseBySlug(slug),
   });
+
+  const isOwnCourse = Boolean(
+    user?.id && course?.instructor?.id && user.id === course.instructor.id,
+  );
 
   const {
     data: curriculum,
@@ -594,7 +596,7 @@ function CourseDetailPageInner({ slug }: { slug: string }) {
   }
 
   async function enroll() {
-    if (!course || isAuthLoading || isInstructor) return;
+    if (!course || isAuthLoading || isOwnCourse) return;
     if (!user) {
       router.push(`/login?next=${encodeURIComponent(`/courses/${course.slug}`)}`);
       return;
@@ -657,7 +659,7 @@ function CourseDetailPageInner({ slug }: { slug: string }) {
   );
 
   function handleAddToCart() {
-    if (!course || isAuthLoading || isInstructor || addingToCart) return;
+    if (!course || isAuthLoading || isOwnCourse || addingToCart) return;
     const courseToAdd: CartCourse = {
       id: course.id,
       slug: course.slug,
@@ -698,7 +700,7 @@ function CourseDetailPageInner({ slug }: { slug: string }) {
   }
 
   function buyNow() {
-    if (!course || isAuthLoading || isInstructor || course.price <= 0 || buyingNow) return;
+    if (!course || isAuthLoading || isOwnCourse || course.price <= 0 || buyingNow) return;
     setBuyingNow(true);
     addCourseToCart({
       id: course.id,
@@ -898,12 +900,28 @@ function CourseDetailPageInner({ slug }: { slug: string }) {
 
                     {/* CTA Buttons */}
                     <div className="mt-6 space-y-3">
-                      {isInstructor || isAuthLoading ? (
+                      {isAuthLoading ? (
                         <p className="rounded-xl border border-primary/15 bg-primary-soft/50 px-4 py-3 text-center text-sm leading-6 text-slate-600">
-                          {isAuthLoading
-                            ? "Đang kiểm tra tài khoản..."
-                            : "Tài khoản giảng viên chỉ có thể xem khóa học, không thể mua hoặc ghi danh."}
+                          Đang kiểm tra tài khoản...
                         </p>
+                      ) : isOwnCourse ? (
+                        <div className="space-y-2.5">
+                          <p className="rounded-xl border border-primary/15 bg-primary-soft/50 px-4 py-2.5 text-center text-sm leading-6 text-slate-700">
+                            Đây là khóa học do bạn giảng dạy.
+                          </p>
+                          <Link
+                            href={`/instructor/courses/${encodeURIComponent(course.id)}`}
+                            className="focus-ring flex h-12 w-full items-center justify-center rounded-xl bg-primary text-base font-bold text-white shadow-soft transition duration-150 hover:bg-primary-dark"
+                          >
+                            Chỉnh sửa khóa học
+                          </Link>
+                          <Link
+                            href="/instructor"
+                            className="focus-ring flex h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white text-sm font-semibold text-heading transition duration-150 hover:bg-slate-50"
+                          >
+                            Quản lý tại Cổng giảng viên
+                          </Link>
+                        </div>
                       ) : (
                         <>
                           <Button
