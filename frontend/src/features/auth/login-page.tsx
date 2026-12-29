@@ -105,15 +105,7 @@ export function LoginPage() {
           onChange={(event) => setPassword(event.target.value)}
           disabled={submitting}
         />
-        <div className="flex items-center justify-between gap-3 text-xs sm:text-sm">
-          <label className="flex items-center gap-2 text-muted cursor-pointer">
-            <input
-              className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary"
-              type="checkbox"
-              disabled={submitting}
-            />
-            Ghi nhớ đăng nhập
-          </label>
+        <div className="flex items-center justify-end text-xs sm:text-sm">
           <Link
             className="focus-ring rounded-lg font-semibold text-primary hover:text-primary-dark"
             href="/forgot-password"

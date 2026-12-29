@@ -42,14 +42,20 @@ class DevDataInitializerTest {
     }
 
     @Test
-    @DisplayName("Should skip seeding when database already contains courses")
-    void shouldSkipSeedingWhenCoursesAlreadyExist() {
-        when(courseRepository.count()).thenReturn(3L);
+    @DisplayName("Should execute idempotent seeding even when database already contains courses")
+    void shouldExecuteIdempotentSeedingEvenWhenCoursesAlreadyExist() throws SQLException {
+        when(courseRepository.count()).thenReturn(3L, 5L);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.getAutoCommit()).thenReturn(true);
+        when(connection.createStatement()).thenReturn(statement);
+        when(statement.execute(anyString())).thenReturn(true);
 
         initializer.run(null);
 
-        verify(courseRepository).count();
-        verifyNoInteractions(dataSource);
+        verify(connection).setAutoCommit(false);
+        verify(connection).commit();
+        verify(connection).setAutoCommit(true);
+        verify(connection, never()).rollback();
     }
 
     @Test

@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
@@ -14,16 +15,20 @@ import org.springframework.stereotype.Component;
 import com.edualto.course.repository.CourseRepository;
 
 /**
- * Initializes realistic sample course and commerce data in local/dev environments.
- * Strictly locked to 'dev' and 'local' profiles so it never executes in test or production.
+ * Idempotently seeds realistic sample courses, assessments, learning progress, and engagement data.
+ * Runs in non-test environments when enabled (default true) and safely mixes with existing data.
  */
 @Component
-@Profile({"dev", "local"})
+@Profile({"dev", "local", "prod"})
+@ConditionalOnProperty(name = "edualto.seed.enabled", havingValue = "true", matchIfMissing = true)
 @Order(100)
 public class DevDataInitializer implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DevDataInitializer.class);
-    private static final String SEED_SCRIPT_PATH = "db/dev-data/seed-dev-courses.sql";
+    private static final String[] SEED_SCRIPT_PATHS = {
+        "db/dev-data/seed-dev-courses.sql",
+        "db/dev-data/seed-production-demo.sql"
+    };
 
     private final CourseRepository courseRepository;
     private final DataSource dataSource;
@@ -35,30 +40,28 @@ public class DevDataInitializer implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        long courseCount = courseRepository.count();
-        if (courseCount > 0) {
-            log.info("DevDataInitializer: Database already contains {} course(s). Skipping dev data seeding.", courseCount);
-            return;
-        }
-
-        log.info("DevDataInitializer: No courses found. Seeding initial dev courses data from '{}'...", SEED_SCRIPT_PATH);
+        log.info("DevDataInitializer: Running idempotent seed scripts (current course count: {})...", courseRepository.count());
 
         try (Connection connection = dataSource.getConnection()) {
             boolean originalAutoCommit = connection.getAutoCommit();
             try {
                 connection.setAutoCommit(false);
-                ClassPathResource resource = new ClassPathResource(SEED_SCRIPT_PATH);
-                ScriptUtils.executeSqlScript(connection, resource);
+                for (String scriptPath : SEED_SCRIPT_PATHS) {
+                    ClassPathResource resource = new ClassPathResource(scriptPath);
+                    if (resource.exists()) {
+                        ScriptUtils.executeSqlScript(connection, resource);
+                    }
+                }
                 connection.commit();
-                log.info("DevDataInitializer: Successfully completed dev data seeding. New course count: {}", courseRepository.count());
+                log.info("DevDataInitializer: Successfully completed idempotent seeding. Course count: {}", courseRepository.count());
             } catch (Exception ex) {
                 connection.rollback();
-                log.error("DevDataInitializer: Error during execution of '{}'. Transaction rolled back.", SEED_SCRIPT_PATH, ex);
+                log.error("DevDataInitializer: Error during seed script execution. Transaction rolled back.", ex);
             } finally {
                 connection.setAutoCommit(originalAutoCommit);
             }
         } catch (Exception ex) {
-            log.error("DevDataInitializer: Could not acquire database connection for dev seeding.", ex);
+            log.error("DevDataInitializer: Could not acquire database connection for seeding.", ex);
         }
     }
 }
