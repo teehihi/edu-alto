@@ -7,7 +7,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
@@ -19,7 +18,6 @@ import com.edualto.course.repository.CourseRepository;
  * Runs in non-test environments when enabled (default true) and safely mixes with existing data.
  */
 @Component
-@Profile({"dev", "local", "prod"})
 @ConditionalOnProperty(name = "edualto.seed.enabled", havingValue = "true", matchIfMissing = true)
 @Order(100)
 public class DevDataInitializer implements ApplicationRunner {
