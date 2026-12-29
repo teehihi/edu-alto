@@ -73,17 +73,13 @@ public class AdminAccountInitializer implements ApplicationRunner {
         if (user == null) {
             user = new User("Quản trị viên EduAlto", adminEmail, passwordEncoder.encode(adminPassword));
             user.activate();
-            user.addRole(adminRole);
-            user.addRole(instructorRole);
-            user.addRole(studentRole);
+            user.setRoles(java.util.Set.of(adminRole));
             user = userRepository.save(user);
             log.info("Đã tạo mới tài khoản quản trị viên hệ thống: {}", adminEmail);
         } else {
             user.changePassword(passwordEncoder.encode(adminPassword));
             user.activate();
-            user.addRole(adminRole);
-            user.addRole(instructorRole);
-            user.addRole(studentRole);
+            user.setRoles(java.util.Set.of(adminRole));
             userRepository.save(user);
             log.info("Đã đồng bộ mật khẩu và vai trò cho tài khoản quản trị viên: {}", adminEmail);
         }

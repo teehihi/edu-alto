@@ -487,19 +487,11 @@ function RoleModal({
   const [submitting, setSubmitting] = useState(false);
 
   const toggleRole = (role: string) => {
-    if (selectedRoles.includes(role)) {
-      if (selectedRoles.length === 1) {
-        onError("Người dùng phải có ít nhất một vai trò!");
-        return;
-      }
-      if (isCurrentAdminSelf && role === "ADMIN") {
-        onError("Bạn không thể tự thu hồi vai trò Quản trị viên của chính mình!");
-        return;
-      }
-      setSelectedRoles(selectedRoles.filter((r) => r !== role));
-    } else {
-      setSelectedRoles([...selectedRoles, role]);
+    if (isCurrentAdminSelf && role !== "ADMIN") {
+      onError("Bạn không thể tự thu hồi vai trò Quản trị viên của chính mình!");
+      return;
     }
+    setSelectedRoles([role]);
   };
 
   const handleSave = async () => {
@@ -809,15 +801,7 @@ function CreateUserModal({
   const [submitting, setSubmitting] = useState(false);
 
   const toggleRole = (role: string) => {
-    if (selectedRoles.includes(role)) {
-      if (selectedRoles.length === 1) {
-        onError("Người dùng phải có ít nhất một vai trò!");
-        return;
-      }
-      setSelectedRoles(selectedRoles.filter((r) => r !== role));
-    } else {
-      setSelectedRoles([...selectedRoles, role]);
-    }
+    setSelectedRoles([role]);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
