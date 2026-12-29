@@ -279,8 +279,8 @@ describe("InstructorAnalyticsPage", () => {
       ...preview.support,
       status: "REMINDED" as const,
       emailStatus: "QUEUED" as const,
-      remindedAt: "2026-12-21T03:00:00Z",
-      nextAllowedAt: "2026-12-28T03:00:00Z",
+      remindedAt: new Date(Date.now() - 60_000).toISOString(),
+      nextAllowedAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       canSend: false,
     };
 
