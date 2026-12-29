@@ -16,6 +16,16 @@ const nextConfig = {
       validationLevel: "manual-warning",
     },
   },
+  async rewrites() {
+    const backendOrigin =
+      process.env.BACKEND_PROXY_TARGET || "https://edualto-api.32-237-0-69.sslip.io";
+    return [
+      {
+        source: "/api/v1/:path*",
+        destination: `${backendOrigin}/api/v1/:path*`,
+      },
+    ];
+  },
 };
 
 export default nextConfig;
