@@ -47,14 +47,17 @@ public class DevDataInitializer implements ApplicationRunner {
                 for (String scriptPath : SEED_SCRIPT_PATHS) {
                     ClassPathResource resource = new ClassPathResource(scriptPath);
                     if (resource.exists()) {
-                        ScriptUtils.executeSqlScript(connection, resource);
+                        try {
+                            ScriptUtils.executeSqlScript(connection, resource);
+                            connection.commit();
+                            log.info("DevDataInitializer: Executed '{}' successfully.", scriptPath);
+                        } catch (Exception scriptEx) {
+                            connection.rollback();
+                            log.error("DevDataInitializer: Error executing '{}'. Rolled back this script.", scriptPath, scriptEx);
+                        }
                     }
                 }
-                connection.commit();
-                log.info("DevDataInitializer: Successfully completed idempotent seeding. Course count: {}", courseRepository.count());
-            } catch (Exception ex) {
-                connection.rollback();
-                log.error("DevDataInitializer: Error during seed script execution. Transaction rolled back.", ex);
+                log.info("DevDataInitializer: Finished seeding. Course count: {}", courseRepository.count());
             } finally {
                 connection.setAutoCommit(originalAutoCommit);
             }

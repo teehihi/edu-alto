@@ -14,7 +14,7 @@ import com.edualto.course.repository.CourseRepository;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -53,9 +53,9 @@ class DevDataInitializerTest {
         initializer.run(null);
 
         verify(connection).setAutoCommit(false);
-        verify(connection).commit();
+        verify(connection, times(2)).commit();
         verify(connection).setAutoCommit(true);
-        verify(connection, never()).rollback();
+        verify(connection, times(0)).rollback();
     }
 
     @Test
@@ -70,9 +70,9 @@ class DevDataInitializerTest {
         initializer.run(null);
 
         verify(connection).setAutoCommit(false);
-        verify(connection).commit();
+        verify(connection, times(2)).commit();
         verify(connection).setAutoCommit(true);
-        verify(connection, never()).rollback();
+        verify(connection, times(0)).rollback();
     }
 
     @Test
@@ -86,9 +86,9 @@ class DevDataInitializerTest {
         assertDoesNotThrow(() -> initializer.run(null));
 
         verify(connection).setAutoCommit(false);
-        verify(connection).rollback();
+        verify(connection, times(2)).rollback();
         verify(connection).setAutoCommit(true);
-        verify(connection, never()).commit();
+        verify(connection, times(0)).commit();
     }
 
     @Test
